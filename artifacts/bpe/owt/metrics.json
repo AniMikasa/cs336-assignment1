@@ -1,0 +1,42 @@
+{
+  "config": {
+    "environment": "modal",
+    "dataset": "owt",
+    "inputs": [
+      "/root/data/owt_train.txt"
+    ],
+    "input_size_bytes": 11920511059,
+    "vocab_size": 32000,
+    "special_tokens": [
+      "<|endoftext|>"
+    ],
+    "requested_workers": 50,
+    "num_workers": 50,
+    "num_chunks": 711,
+    "chunk_size_mb": 16,
+    "log_interval": 500
+  },
+  "timing_seconds": {
+    "vocab_initialization": 7.526999999996065e-05,
+    "chunk_boundaries": 11.069463945,
+    "pretokenization": 85.47607794199999,
+    "word_initialization": 16.812060038000013,
+    "pair_initialization": 48.268144181,
+    "heap_initialization": 0.011120887000004132,
+    "merging": 716.4670726090001,
+    "cleanup": 7.848333185999991,
+    "serialization": 0.039925694999965344,
+    "total_training": 885.9523480580001
+  },
+  "results": {
+    "unique_pretokens": 6601892,
+    "total_pretokens": 2471753092,
+    "target_merges": 31743,
+    "vocab_size": 32000,
+    "num_merges": 31743,
+    "longest_token_id": 25822,
+    "longest_token": "ÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂÃÂ",
+    "longest_token_bytes": 64,
+    "longest_token_hex": "c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382c383c382"
+  }
+}

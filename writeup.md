@@ -70,7 +70,7 @@ def decode_utf8_bytes_to_str_wrong(bytestring: bytes):
 
 ## 解答
 
-见 [训练实现](cs336_basics/tokenizer/trainer.py) 和 [预分词实现](cs336_basics/tokenizer/pretokenization.py)
+见 [训练实现](cs336_basics/tokenizer/trainer.py) 和 [预分词实现](cs336_basics/tokenizer/pretokenization.py)。
 
 # 4. 在 TinyStories 上训练 BPE（train_bpe_tinystories，2 分）
 
@@ -86,9 +86,9 @@ def decode_utf8_bytes_to_str_wrong(bytestring: bytes):
 
 ## 解答
 
-(a)
+(a) 最长的词元是 `" accomplishment"`（含前导空格，共 15 字节）。合理，因为预分词规则允许把空格和后面的英文单词分在一起，BPE 可以将反复出现的这一组合合并为一个词元。
 
-(b)
+(b) 在 Modal 上使用 10 个 CPU 工作进程并行预分词，训练总耗时为 55.81 秒，主进程和所有工作进程的合计内存采样峰值（PSS）为 1.28 GiB。[分阶段计时结果](artifacts/bpe/tinystories/metrics.json)显示，最耗时的是并行预分词及词频汇总，共用时 45.40 秒，约占训练总耗时的 81.35%。相比之下，查找分块边界和执行 BPE 合并分别耗时 5.04 秒和 4.71 秒。
 
 # 5. 在 OpenWebText 上训练 BPE（train_bpe_expts_owt，2 分）
 
@@ -102,9 +102,19 @@ def decode_utf8_bytes_to_str_wrong(bytestring: bytes):
 
 ## 解答
 
-(a)
+(a) OpenWebText 词表中最长的词元是 `ÃÂ` 连续重复 16 次组成的字符串，共 64 字节。它看起来像网页中的编码乱码，但 BPE 按相邻词元对的出现频率进行合并，因此即使这样的重复序列没有明显语义，也可能被合并成一个词元。
 
-(b)
+(b) 两个分词器都采用字节级 BPE，并将 `<|endoftext|>` 作为特殊词元。[TinyStories](artifacts/bpe/tinystories/metrics.json) 的词表有 10,000 个词元，最长的是带前导空格的英文单词 `" accomplishment"`，而 [OpenWebText](artifacts/bpe/owt/metrics.json) 的词表有 32,000 个词元，连上述疑似乱码的重复序列也被收录，体现了网页语料中的文本噪声。
+
+**补充：训练时间开销对比**
+
+TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 14 分 46 秒）。具体的对比如下：
+| 阶段 | TinyStories（10 个 Worker） | OpenWebText（50 个 Worker） |
+| --- | ---: | ---: |
+| 并行预分词及词频汇总 | 45.40 秒（81.35%） | 85.48 秒（9.65%） |
+| BPE 合并 | 4.71 秒（8.44%） | 716.47 秒（80.87%） |
+
+从表中可以发现，对于比较长的文本，无法并行的 Merge 阶段会成为主要的时间开销。
 
 # 6. 实现分词器（tokenizer，15 分）
 
@@ -122,6 +132,8 @@ def decode_utf8_bytes_to_str_wrong(bytestring: bytes):
 
 ## 解答
 
+见 [分词器实现](cs336_basics/tokenizer/tokenizer.py#L10) 。
+
 # 7. 分词器实验（tokenizer_experiments，4 分）
 
 ## 题目
@@ -132,19 +144,27 @@ def decode_utf8_bytes_to_str_wrong(bytestring: bytes):
 
 (b) 用 TinyStories 分词器处理 OpenWebText 样本会怎样？比较压缩率或定性描述观察结果，也可以两者都做。
 
-(c) 估算分词器的吞吐量（如字节/秒）。对 The Pile 的 825 GB 文本分词需要多久？
+(c) 估算分词器的吞吐量（如字节/秒）。对数据集 Pile 的 825 GB 文本分词需要多久？
 
 (d) 用各自的分词器将 TinyStories 和 OpenWebText 的训练集与开发集编码为整数词元 ID 序列，供后续训练语言模型使用。建议将 ID 序列化为 `uint16` 类型的 NumPy 数组。为什么 `uint16` 合适？
 
 ## 解答
 
-(a)
+(a) 从两个验证集各随机抽取 10 篇文档，排除文档分隔符后，用 UTF-8 总字节数除以总词元数计算压缩率。TinyStories 和 OpenWebText 分词器在各自样本上的压缩率分别为 4.065 和 4.582 字节/词元。
 
-(b)
+(b) 用 TinyStories 分词器编码 OpenWebText 样本时，词元数从 13,828 增至 19,206（增加 38.9%），反过来用 OpenWebText 分词器编码 TinyStories 样本时，词元数从 1,753 增至 1,824（增加 4.1%）。这种差异可能与 OpenWebText 的训练语料更多样、词表更大有关，本次实验无法区分这两个因素各自的影响。
 
-(c)
+**交叉压缩率（字节/词元）**
 
-(d)
+| 验证集样本 | TinyStories 分词器（10K） | OpenWebText 分词器（32K） |
+| --- | ---: | ---: |
+| TinyStories | **4.065** | 3.907 |
+| OpenWebText | 3.299 | **4.582** |
+
+(c) 用单进程分别编码各自验证集中约 10 MiB 的文本，预热一次后取三次编码耗时的中位数，测得 TinyStories 和 OpenWebText 分词器的吞吐量分别为 610,513 和 502,889 字节/秒。假设在 Pile 上保持相同吞吐量，处理 825 GB 文本分别约需 375.4 小时（15.6 天）和 455.7 小时（19.0 天）。
+
+(d) TinyStories 和 OpenWebText 的词元 ID 分别为 0～9,999 和 0～31,999，均在 `uint16` 的取值范围（0～65,535）内，可以无损存储。每个 ID 只占 2 字节，相比 `int64` 可节省 75% 的存储空间，训练时只需将当前批次转换为嵌入层所需的整数索引类型。
+
 
 # 8. 实现线性层（linear，1 分）
 

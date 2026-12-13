@@ -1,0 +1,133 @@
+{
+  "config": {
+    "environment": "modal",
+    "dataset": "tinystories",
+    "inputs": [
+      "/root/data/TinyStoriesV2-GPT4-train.txt"
+    ],
+    "input_size_bytes": 2227753162,
+    "vocab_size": 10000,
+    "special_tokens": [
+      "<|endoftext|>"
+    ],
+    "requested_workers": 10,
+    "num_workers": 10,
+    "num_chunks": 133,
+    "chunk_size_mb": 16,
+    "log_interval": 500,
+    "profile_scope": null
+  },
+  "timing_seconds": {
+    "startup": 0.0037218800000000662,
+    "vocab_initialization": 0.002429844999999986,
+    "chunk_boundaries": 5.0441747789999996,
+    "pretokenization": 45.401773096,
+    "word_initialization": 0.14645048099999514,
+    "pair_initialization": 0.4125351650000013,
+    "heap_initialization": 0.0037674989999985087,
+    "merging": 4.7101426720000035,
+    "cleanup": 0.08982928399999679,
+    "serialization": 0.01517316099999988,
+    "total_training": 55.81110282099999
+  },
+  "memory_mib": {
+    "sampling_interval_seconds": 0.5,
+    "metric": "pss",
+    "peak_total": 1310.140625,
+    "stage_peaks": {
+      "startup": 59.48828125,
+      "vocab_initialization": 59.48828125,
+      "chunk_boundaries": 62.703125,
+      "pretokenization": 1310.140625,
+      "word_initialization": 82.59765625,
+      "pair_initialization": 100.66015625,
+      "heap_initialization": 101.0078125,
+      "merging": 141.64453125,
+      "cleanup": 121.26171875,
+      "serialization": 121.26171875
+    },
+    "main": {
+      "process": "main",
+      "pid": 2,
+      "peak_rss": 141.64453125,
+      "peak_pss": 141.64453125
+    },
+    "workers": [
+      {
+        "process": "worker_0",
+        "pid": 6,
+        "peak_rss": 120.48046875,
+        "peak_pss": 120.48046875
+      },
+      {
+        "process": "worker_1",
+        "pid": 7,
+        "peak_rss": 120.5859375,
+        "peak_pss": 120.5859375
+      },
+      {
+        "process": "worker_2",
+        "pid": 8,
+        "peak_rss": 120.55078125,
+        "peak_pss": 120.55078125
+      },
+      {
+        "process": "worker_3",
+        "pid": 9,
+        "peak_rss": 120.58984375,
+        "peak_pss": 120.58984375
+      },
+      {
+        "process": "worker_4",
+        "pid": 10,
+        "peak_rss": 152.42578125,
+        "peak_pss": 152.42578125
+      },
+      {
+        "process": "worker_5",
+        "pid": 11,
+        "peak_rss": 120.71875,
+        "peak_pss": 120.71875
+      },
+      {
+        "process": "worker_6",
+        "pid": 12,
+        "peak_rss": 120.53515625,
+        "peak_pss": 120.53515625
+      },
+      {
+        "process": "worker_7",
+        "pid": 13,
+        "peak_rss": 137.48046875,
+        "peak_pss": 137.48046875
+      },
+      {
+        "process": "worker_8",
+        "pid": 14,
+        "peak_rss": 120.48046875,
+        "peak_pss": 120.48046875
+      },
+      {
+        "process": "worker_9",
+        "pid": 15,
+        "peak_rss": 152.62109375,
+        "peak_pss": 152.62109375
+      }
+    ]
+  },
+  "results": {
+    "unique_pretokens": 59933,
+    "total_pretokens": 536592168,
+    "target_merges": 9743,
+    "vocab_size": 10000,
+    "num_merges": 9743,
+    "longest_token_id": 7160,
+    "longest_token": " accomplishment",
+    "longest_token_bytes": 15,
+    "longest_token_hex": "206163636f6d706c6973686d656e74"
+  },
+  "performance": {
+    "pretokenization_mib_per_sec": 46.79444940178757,
+    "merges_per_sec": 2068.514836698771
+  }
+}

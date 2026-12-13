@@ -222,18 +222,6 @@ def train_bpe(
     # 6. BPE merging loop
     # --------------------------------------------------
 
-    def report_merges():
-        if report:
-            report(
-                "merge_progress",
-                merges=len(merges),
-                vocab_size=len(vocab),
-                active_pairs=len(pair_freq),
-                heap_size=len(heap),
-                pair_versions=len(pair_versions),
-                indexed_pairs=len(pair_to_words),
-            )
-
     if report:
         report("merging", target_merges=vocab_size - len(vocab))
     while len(vocab) < vocab_size:
@@ -329,10 +317,10 @@ def train_bpe(
             push_pair(pair)
 
         if report and len(merges) % log_interval == 0:
-            report_merges()
+            report("merge_progress", merges=len(merges))
 
     if report:
         if not merges or len(merges) % log_interval:
-            report_merges()
+            report("merge_progress", merges=len(merges))
         report("cleanup")
     return vocab, merges

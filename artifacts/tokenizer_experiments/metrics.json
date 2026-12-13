@@ -1,0 +1,103 @@
+{
+  "config": {
+    "num_docs": 10,
+    "seed": 42,
+    "benchmark_size_mib": 10,
+    "repeats": 3,
+    "warmups": 1,
+    "pile_bytes": 825000000000,
+    "vocab_sizes": {
+      "tinystories": 10000,
+      "owt": 32000
+    },
+    "validation_files": {
+      "tinystories": "TinyStoriesV2-GPT4-valid.txt",
+      "owt": "owt_valid.txt"
+    },
+    "sampling": "Nonempty documents between EOT markers, excluding markers and file edges"
+  },
+  "sample_indices": {
+    "tinystories": [
+      18151,
+      22771,
+      5549,
+      19794,
+      15150,
+      6131,
+      19139,
+      7825,
+      18146,
+      5418
+    ],
+    "owt": [
+      18151,
+      22771,
+      29551,
+      35183,
+      55456,
+      53431,
+      50442,
+      56508,
+      28351,
+      5418
+    ]
+  },
+  "compression": {
+    "tinystories": {
+      "tinystories": {
+        "bytes": 7126,
+        "tokens": 1753,
+        "bytes_per_token": 4.065031374786081
+      },
+      "owt": {
+        "bytes": 7126,
+        "tokens": 1824,
+        "bytes_per_token": 3.906798245614035
+      }
+    },
+    "owt": {
+      "tinystories": {
+        "bytes": 63361,
+        "tokens": 19206,
+        "bytes_per_token": 3.299021139227325
+      },
+      "owt": {
+        "bytes": 63361,
+        "tokens": 13828,
+        "bytes_per_token": 4.582079838009835
+      }
+    }
+  },
+  "throughput": {
+    "tinystories": {
+      "documents": 13110,
+      "bytes": 10485926,
+      "tokens": 2575164,
+      "runs_seconds": [
+        17.344039213,
+        17.175594625000002,
+        16.949532294999997
+      ],
+      "median_seconds": 17.175594625000002,
+      "bytes_per_second": 610513.1280134645,
+      "mib_per_second": 0.5822306900152822,
+      "tokens_per_second": 149931.57769639662,
+      "pile_hours": 375.367303586652
+    },
+    "owt": {
+      "documents": 2099,
+      "bytes": 10502146,
+      "tokens": 2427094,
+      "runs_seconds": [
+        21.525395133000004,
+        20.883640108999998,
+        20.103647049000017
+      ],
+      "median_seconds": 20.883640108999998,
+      "bytes_per_second": 502888.67003956856,
+      "mib_per_second": 0.47959200862843376,
+      "tokens_per_second": 116219.87294035111,
+      "pile_hours": 455.70059601588406
+    }
+  }
+}

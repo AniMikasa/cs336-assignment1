@@ -203,13 +203,8 @@ def parallel_pretokenize(
     if workers <= 1:
         aggregate(map(_process_task, tasks))
     else:
-        # Avoid forking a process with a live memory sampler thread.
         context = mp.get_context("spawn") if report else mp.get_context()
         with context.Pool(processes=workers) as pool:
-            if report:
-                report("workers_started")
             aggregate(pool.imap_unordered(_process_task, tasks, chunksize=1))
-            if report:
-                report("workers_finished")
 
     return total_counts

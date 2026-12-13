@@ -1,0 +1,33 @@
+{
+  "dataset": "tinystories",
+  "vocab_size": 10000,
+  "workers": 20,
+  "chunk_size_mb": 4,
+  "dtype": "uint16",
+  "byte_order": "little",
+  "splits": {
+    "train": {
+      "source": "TinyStoriesV2-GPT4-train.txt",
+      "input_bytes": 2227753162,
+      "output_bytes": 1082458694,
+      "chunks": 532,
+      "tokens": 541229347,
+      "endoftext_tokens": 2717699,
+      "seconds": 192.277817308,
+      "tokens_per_second": 2814829.888218631,
+      "mib_per_second": 11.049381585651153
+    },
+    "valid": {
+      "source": "TinyStoriesV2-GPT4-valid.txt",
+      "input_bytes": 22502601,
+      "output_bytes": 10931766,
+      "chunks": 6,
+      "tokens": 5465883,
+      "endoftext_tokens": 27630,
+      "seconds": 7.466906969999997,
+      "tokens_per_second": 732014.3430151779,
+      "mib_per_second": 2.8740350873874094
+    }
+  },
+  "total_seconds": 199.933541788
+}
