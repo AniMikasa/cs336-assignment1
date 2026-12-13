@@ -1,11 +1,13 @@
-import os
 import multiprocessing as mp
+import os
 from collections import Counter
+from collections.abc import Callable, Sequence
+
 # 避免函数重复运行的装饰器
 from functools import lru_cache
-from typing import BinaryIO, Sequence
-import regex as re
+from typing import BinaryIO
 
+import regex as re
 
 DEFAULT_CHUNK_SIZE_MB = 16
 
@@ -143,6 +145,7 @@ def parallel_pretokenize(
     num_processes: int | None = None,
     *,
     chunk_size_mb: int = DEFAULT_CHUNK_SIZE_MB,
+    report: Callable | None = None,
 ) -> Counter[bytes]:
     """
     Parallel pre-tokenization of a text corpus.
@@ -166,6 +169,8 @@ def parallel_pretokenize(
         for token in special_tokens
     ]
 
+    if report:
+        report("chunk_boundaries")
     # 1. Find safe chunk boundaries.
     with open(input_path, "rb") as f:
         boundaries = find_chunk_boundaries(
@@ -183,18 +188,28 @@ def parallel_pretokenize(
         )
     ]
 
-    if not tasks:
-        return Counter()
-
-    # Aggregate each result immediately, even when one worker handles many chunks.
     workers = min(num_processes, len(tasks))
+    if report:
+        report("pretokenization", num_chunks=len(tasks), num_workers=workers)
+
     total_counts = Counter()
-    if workers == 1:
-        for task in tasks:
-            total_counts.update(process_chunk(*task))
+
+    def aggregate(results):
+        for done, counts in enumerate(results, 1):
+            total_counts.update(counts)
+            if report and (done % max(1, len(tasks) // 10) == 0 or done == len(tasks)):
+                report("progress", chunks_done=done)
+
+    if workers <= 1:
+        aggregate(map(_process_task, tasks))
     else:
-        with mp.Pool(processes=workers) as pool:
-            for counts in pool.imap_unordered(_process_task, tasks, chunksize=1):
-                total_counts.update(counts)
+        # Avoid forking a process with a live memory sampler thread.
+        context = mp.get_context("spawn") if report else mp.get_context()
+        with context.Pool(processes=workers) as pool:
+            if report:
+                report("workers_started")
+            aggregate(pool.imap_unordered(_process_task, tasks, chunksize=1))
+            if report:
+                report("workers_finished")
 
     return total_counts

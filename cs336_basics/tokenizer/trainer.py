@@ -1,12 +1,11 @@
 import heapq
 import os
 from collections import Counter, defaultdict
-from typing import TypeAlias
+from collections.abc import Callable
 
 from .pretokenization import DEFAULT_CHUNK_SIZE_MB, parallel_pretokenize
 
-
-Pair: TypeAlias = tuple[bytes, bytes]
+Pair = tuple[bytes, bytes]
 
 
 def _merge_pair(
@@ -88,6 +87,8 @@ def train_bpe(
     *,
     num_processes: int | None = None,
     chunk_size_mb: int = DEFAULT_CHUNK_SIZE_MB,
+    report: Callable | None = None,
+    log_interval: int = 500,
 ) -> tuple[dict[int, bytes], list[Pair]]:
     """
     Train a byte-level BPE tokenizer.
@@ -114,6 +115,10 @@ def train_bpe(
     # 2. Initialize vocabulary
     # --------------------------------------------------
 
+    if log_interval <= 0:
+        raise ValueError("log_interval must be positive.")
+    if report:
+        report("vocab_initialization")
     vocab: dict[int, bytes] = {
         i: bytes([i])
         for i in range(256)
@@ -149,8 +154,11 @@ def train_bpe(
         special_tokens,
         num_processes,
         chunk_size_mb=chunk_size_mb,
+        report=report,
     )
 
+    if report:
+        report("word_initialization", unique_pretokens=len(word_freq), total_pretokens=word_freq.total())
     if not word_freq:
         return vocab, merges
 
@@ -164,6 +172,8 @@ def train_bpe(
     # 4. Initialize pair statistics
     # --------------------------------------------------
 
+    if report:
+        report("pair_initialization")
     pair_freq: Counter[Pair] = Counter()
 
     # Reverse index:
@@ -184,6 +194,8 @@ def train_bpe(
     # 5. Initialize lazy max heap
     # --------------------------------------------------
 
+    if report:
+        report("heap_initialization")
     heap = []
 
     # Version number of each pair.
@@ -210,6 +222,20 @@ def train_bpe(
     # 6. BPE merging loop
     # --------------------------------------------------
 
+    def report_merges():
+        if report:
+            report(
+                "merge_progress",
+                merges=len(merges),
+                vocab_size=len(vocab),
+                active_pairs=len(pair_freq),
+                heap_size=len(heap),
+                pair_versions=len(pair_versions),
+                indexed_pairs=len(pair_to_words),
+            )
+
+    if report:
+        report("merging", target_merges=vocab_size - len(vocab))
     while len(vocab) < vocab_size:
 
         best_pair = _pop_best_pair(
@@ -302,4 +328,11 @@ def train_bpe(
             # Previous heap entries become stale.
             push_pair(pair)
 
+        if report and len(merges) % log_interval == 0:
+            report_merges()
+
+    if report:
+        if not merges or len(merges) % log_interval:
+            report_merges()
+        report("cleanup")
     return vocab, merges
