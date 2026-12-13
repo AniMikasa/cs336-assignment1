@@ -1,0 +1,33 @@
+{
+  "dataset": "owt",
+  "vocab_size": 32000,
+  "workers": 50,
+  "chunk_size_mb": 4,
+  "dtype": "uint16",
+  "byte_order": "little",
+  "splits": {
+    "train": {
+      "source": "owt_train.txt",
+      "input_bytes": 11920511059,
+      "output_bytes": 5454240904,
+      "chunks": 2838,
+      "tokens": 2727120452,
+      "endoftext_tokens": 2399397,
+      "seconds": 551.6263569419999,
+      "tokens_per_second": 4943781.996056327,
+      "mib_per_second": 20.60866942331451
+    },
+    "valid": {
+      "source": "owt_valid.txt",
+      "input_bytes": 289998753,
+      "output_bytes": 132802196,
+      "chunks": 70,
+      "tokens": 66401098,
+      "endoftext_tokens": 59059,
+      "seconds": 20.08020339899997,
+      "tokens_per_second": 3306794.0936946333,
+      "mib_per_second": 13.772986111271829
+    }
+  },
+  "total_seconds": 572.1954406130001
+}
