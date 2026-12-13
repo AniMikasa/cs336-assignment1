@@ -180,6 +180,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 实现 `adapters.run_linear`，在适配器中加载给定权重（可用 `Module.load_state_dict`），运行 `uv run pytest -k test_linear`。
 
 ## 解答
+见 [Linear 实现](cs336_basics/transformer/layers.py)。
+
 
 # 9. 实现嵌入层（embedding，1 分）
 
@@ -196,6 +198,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 
 ## 解答
 
+见 [Embedding 实现](cs336_basics/transformer/layers.py)。
+
 # 10. 均方根层归一化（rmsnorm，1 分）
 
 ## 题目
@@ -211,6 +215,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 
 ## 解答
 
+见 [RMSNorm 实现](cs336_basics/transformer/layers.py)。
+
 # 11. 实现逐位置前馈网络（positionwise_feedforward，2 分）
 
 ## 题目
@@ -220,6 +226,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 实现 `adapters.run_swiglu`，运行并通过 `uv run pytest -k test_swiglu`。
 
 ## 解答
+
+见 [SwiGLU 实现](cs336_basics/transformer/layers.py)。
 
 # 12. 实现旋转位置编码 RoPE（rope，2 分）
 
@@ -236,6 +244,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 
 ## 解答
 
+见 [RoPE 实现](cs336_basics/transformer/attention.py)。
+
 # 13. 实现 softmax（softmax，1 分）
 
 ## 题目
@@ -245,6 +255,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 实现 `adapters.run_softmax`，运行并通过 `uv run pytest -k test_softmax_matches_pytorch`。
 
 ## 解答
+
+见 [softmax 实现](cs336_basics/transformer/attention.py)。
 
 # 14. 实现缩放点积注意力（scaled_dot_product_attention，5 分）
 
@@ -258,6 +270,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 
 ## 解答
 
+见 [缩放点积注意力实现](cs336_basics/transformer/attention.py)。
+
 # 15. 实现因果多头自注意力（multihead_self_attention，5 分）
 
 ## 题目
@@ -269,6 +283,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 实现 `adapters.run_multihead_self_attention`，运行并通过 `uv run pytest -k test_multihead_self_attention`。
 
 ## 解答
+
+见 [因果多头自注意力实现](cs336_basics/transformer/attention.py)。
 
 # 16. 实现 Transformer 块（transformer_block，3 分）
 
@@ -286,6 +302,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 
 ## 解答
 
+见 [Transformer 块实现](cs336_basics/transformer/model.py)。
+
 # 17. 实现 Transformer 语言模型（transformer_lm，3 分）
 
 ## 题目
@@ -301,6 +319,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 实现 `adapters.run_transformer_lm`，运行并通过 `uv run pytest -k test_transformer_lm`。
 
 ## 解答
+
+见 [Transformer LM 实现](cs336_basics/transformer/model.py)。
 
 # 18. 估算 Transformer 语言模型的资源开销（transformer_accounting，5 分）
 
@@ -337,15 +357,49 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 
 ## 解答
 
-(a)
+设词表大小为 $V$，序列长度为 $S$，模型宽度为 $d$，前馈内层宽度为 $f$，层数为 $L$，头数为 $h$，每头宽度为 $d_h=d/h$。按单条序列的稠密矩阵乘法计数，$(m\times n)(n\times p)$ 记为 $2mnp$ FLOPs。
 
-(b)
+(a) 词元嵌入和输出投影各有 $Vd$ 个参数，每个块含四个注意力投影、三个 SwiGLU 投影和两组 RMSNorm 权重，块堆叠后还有一组最终 RMSNorm 权重。
 
-(c)
+$$
+P=2Vd+L(4d^2+3df+2d)+d
+ =2(50{,}257)(1{,}600)+48[4(1{,}600)^2+3(1{,}600)(4{,}288)+2(1{,}600)]+1{,}600
+ =1{,}640{,}452{,}800.
+$$
 
-(d)
+仅加载 FP32 参数需要 $4P=6{,}561{,}811{,}200$ 字节，约为 **6.56 GB（6.11 GiB）**。
 
-(e)
+(b) 各项矩阵乘法如下。词元嵌入通过查表完成。这里的 FLOPs 只统计矩阵乘法，RoPE、RMSNorm、softmax 和门控的逐元素操作不计入。
+
+| 矩阵乘法 | 形状与计算式 | XL FLOPs（全模型） |
+| --- | --- | ---: |
+| $Q,K,V$ 输入投影 | 三个 $(S\times d)(d\times d)$，合计 $6LSd^2$ | 754,974,720,000 |
+| $QK^\top$ 注意力分数 | 每头 $(S\times d_h)(d_h\times S)$，合计 $2LhS^2d_h=2LS^2d$ | 161,061,273,600 |
+| 注意力权重乘 $V$ | 每头 $(S\times S)(S\times d_h)$，合计 $2LS^2d$ | 161,061,273,600 |
+| 注意力输出投影 | $(S\times d)(d\times d)$，合计 $2LSd^2$ | 251,658,240,000 |
+| SwiGLU 的 $W_1,W_3$ 投影 | 两个 $(S\times d)(d\times f)$，合计 $4LSdf$ | 1,348,888,166,400 |
+| SwiGLU 的 $W_2$ 投影 | $(S\times f)(f\times d)$，合计 $2LSdf$ | 674,444,083,200 |
+| LM 输出投影 | $(S\times d)(d\times V)$，合计 $2SdV$ | 164,682,137,600 |
+
+$$
+F=8LSd^2+4LS^2d+6LSdf+2SdV=3{,}516{,}769{,}894{,}400\ \mathrm{FLOPs}.
+$$
+
+(c) SwiGLU 的三次投影合计约占 **57.53%**，是开销最大的组件。其次是 $Q,K,V$ 输入投影，约占 **21.47%**。
+
+(d) 保持 $S=1{,}024$、$V=50{,}257$，将 $f$ 取为最接近 $8d/3$ 的 64 的倍数。下表各组件的占比为对应项的 FLOPs 除以 $F$。
+
+| 模型 | $f$ | 总 FLOPs | QKV 投影 | $QK^\top$ | 权重乘 $V$ | 注意力输出投影 | SwiGLU | LM 输出投影 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 2,048 | 291,648,307,200 | 14.91% | 6.63% | 6.63% | 4.97% | 39.76% | 27.10% |
+| medium | 2,752 | 830,172,299,264 | 18.62% | 6.21% | 6.21% | 6.21% | 50.05% | 12.70% |
+| large | 3,392 | 1,768,530,903,040 | 20.49% | 5.46% | 5.46% | 6.83% | 54.30% | 7.45% |
+| XL | 4,288 | 3,516,769,894,400 | 21.47% | 4.58% | 4.58% | 7.16% | 57.53% | 4.68% |
+
+固定上下文长度时，块内投影的开销近似按 $Ld^2$ 增长，因此 SwiGLU 和注意力投影的占比上升。注意力分数与加权求和按 $Ld$ 增长，LM 输出投影按 $d$ 增长，这三项的占比下降。
+
+(e) 将 $S$ 从 1,024 增至 16,384，投影项随 $S$ 增为 16 倍，注意力分数与加权求和项随 $S^2$ 增为 256 倍，因此
+$F_{\text{long}}=16(F_{\text{short}}-4LS^2d)+256(4LS^2d)=133{,}577{,}729{,}638{,}400$ FLOPs（式中 $S=1{,}024$），约为原来的 **37.98 倍**。两项注意力矩阵乘法的合计占比从 **9.16%** 升至 **61.73%**，QKV、注意力输出、SwiGLU 和 LM 输出投影则分别降至 **9.04%、3.01%、24.24% 和 1.97%**。
 
 # 19. 实现交叉熵（cross_entropy，1 分）
 
@@ -361,6 +415,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 
 ## 解答
 
+见 [交叉熵实现](cs336_basics/training/losses.py)。
+
 # 20. 调整 SGD 学习率（learning_rate_tuning，1 分）
 
 ## 题目
@@ -368,6 +424,8 @@ TinyStories 训练耗时 55.81 秒，OpenWebText 训练耗时 885.95 秒（约 1
 学习率是对训练影响最大的超参数之一。将 PDF 第 30–31 页 SGD 示例中的学习率从 1 分别改为 `1e1`、`1e2` 和 `1e3`，每次只训练 10 步。各学习率下损失如何变化？下降更快、更慢，还是发散（训练过程中损失上升）？用一至两句话描述观察结果。
 
 ## 解答
+
+学习率为 10 时，损失比学习率为 1 时下降更快，而学习率为 100 更快，损失迅速趋近于 0。学习率为 1000 时，损失快速增加，出现发散。
 
 # 21. 实现 AdamW（adamw，2 分）
 
