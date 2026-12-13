@@ -1,0 +1,598 @@
+# 1. 理解 Unicode（unicode1，1 分）
+
+## 题目
+
+(a) `chr(0)` 返回哪个 Unicode 字符？用一句话回答。
+
+(b) 该字符的字符串表示（`__repr__()`）与打印出来的结果有何不同？用一句话回答。
+
+(c) 这个字符出现在文本中会怎样？可以在 Python 解释器中尝试以下操作，看看结果是否符合预期。用一句话回答。
+
+```python
+>>> chr(0)
+>>> print(chr(0))
+>>> "this is a test" + chr(0) + "string"
+>>> print("this is a test" + chr(0) + "string")
+```
+
+## 解答
+
+(a) 返回空字符（NUL），写作 `'\x00'`。
+
+(b) `repr(chr(0))` 返回包含转义序列的字符串 `"'\\x00'"`，而 `print(chr(0))` 输出实际的空字符，在终端中通常不可见。
+
+(c) 空字符 `\x00` 会保留在 Python 字符串中，既不会终止也不会截断字符串，打印时通常看不到它。
+
+# 2. Unicode 编码（unicode2，3 分）
+
+## 题目
+
+(a) 为什么训练分词器时更倾向于使用 UTF-8 编码的字节，而不选 UTF-16 或 UTF-32？可以比较不同输入字符串在这些编码下的输出。用一至两句话回答。
+
+(b) 下面的函数试图将 UTF-8 字节串解码为 Unicode 字符串，但实现有误。它错在哪里？给出一个会导致错误结果的输入字节串，并用一句话解释原因。
+
+```python
+def decode_utf8_bytes_to_str_wrong(bytestring: bytes):
+    return "".join([bytes([b]).decode("utf-8") for b in bytestring])
+
+>>> decode_utf8_bytes_to_str_wrong("hello".encode("utf-8"))
+'hello'
+```
+
+(c) 给出一个无法解码为任何 Unicode 字符或字符序列的双字节序列，并用一句话解释原因。
+
+## 解答
+
+(a) 对于以 ASCII 字符为主的文本（如英文），UTF-8 更节省空间，使用固定的 256 个单字节词元作为初始词表就可以表示所有 Unicode 字符。UTF-8 还向后兼容 ASCII，无须为本可用更少字节表示的字符固定分配四个字节。
+
+(b) `bytestring = "é".encode("utf-8")`，即 `b'\xc3\xa9'`。字符 `é` 的 UTF-8 编码由两个字节组成，函数却逐字节解码，拆散了多字节序列，因此抛出 `UnicodeDecodeError`。
+
+(c) `b'\xC3\x28'`。起始字节 `0xC3` 后必须跟一个续字节，而 `0x28` 不是合法的续字节，因此会抛出 `UnicodeDecodeError`。
+
+# 3. 训练 BPE 分词器（train_bpe，15 分）
+
+## 题目
+
+编写一个函数，给定输入文本文件的路径，训练字节级 BPE 分词器。函数至少应接受以下参数。
+
+- `input_path: str` 为包含 BPE 训练数据的文本文件路径。
+- `vocab_size: int` 为正整数，规定最终词表大小的上限，包括初始字节词表、合并生成的词元和所有特殊词元。
+- `special_tokens: list[str]` 为要加入词表的字符串列表。训练时将它们视为不可跨越的边界，合并不能跨过这些字符串，统计合并频次时也不计入它们。
+
+返回训练得到的词表和合并列表。
+
+- `vocab: dict[int, bytes]` 将词元 ID 映射到词元的字节串。
+- `merges: list[tuple[bytes, bytes]]` 按创建顺序记录合并操作。每个二元组 `(<token1>, <token2>)` 表示这两个字节串被合并。
+
+实现 `adapters.run_train_bpe`，运行 `uv run pytest tests/test_train_bpe.py`，通过所有测试。
+
+可选优化可能耗时较多。可以用 C++（cppyy 或 nanobind）或 Rust（PyO3）实现训练的关键部分。注意区分需要复制数据的操作和直接读取 Python 内存的操作。请提供构建说明，或确保仅凭 `pyproject.toml` 即可构建。多数正则引擎对 GPT-2 正则表达式支持不佳，即便支持也往往太慢。课程组验证过 Oniguruma 速度尚可且支持负向前瞻，Python 的 `regex` 包甚至可能更快。
+
+## 解答
+
+见 [训练实现](cs336_basics/tokenizer/trainer.py) 和 [预分词实现](cs336_basics/tokenizer/pretokenization.py)
+
+# 4. 在 TinyStories 上训练 BPE（train_bpe_tinystories，2 分）
+
+## 题目
+
+(a) 在 TinyStories 上训练字节级 BPE 分词器，词表上限为 10,000，务必将特殊词元 `<|endoftext|>` 加入词表。将词表和合并列表序列化到磁盘以供检查。训练用了多少时间和内存？词表中最长的词元是什么？它合理吗？用一至两句话回答。
+
+资源限制为不使用 GPU、耗时不超过 30 分钟、内存不超过 30 GB。
+
+提示：预分词时使用多进程并利用以下两点，有望将训练时间缩短到 2 分钟以内。数据文件用 `<|endoftext|>` 分隔文档，且在应用 BPE 合并之前会对该词元做特殊处理。
+
+(b) 对代码进行性能分析。分词器训练的哪个环节最耗时？用一至两句话回答。
+
+## 解答
+
+(a)
+
+(b)
+
+# 5. 在 OpenWebText 上训练 BPE（train_bpe_expts_owt，2 分）
+
+## 题目
+
+(a) 在 OpenWebText 上训练字节级 BPE 分词器，词表上限为 32,000。将词表和合并列表序列化到磁盘以供检查。词表中最长的词元是什么？它合理吗？用一至两句话回答。
+
+资源限制为不使用 GPU、耗时不超过 12 小时、内存不超过 100 GB。
+
+(b) 比较在 TinyStories 和 OpenWebText 上训练得到的分词器，用一至两句话说明异同。
+
+## 解答
+
+(a)
+
+(b)
+
+# 6. 实现分词器（tokenizer，15 分）
+
+## 题目
+
+实现 `Tokenizer` 类，根据词表和合并列表将文本编码为整数 ID，并将 ID 解码为文本。支持用户提供的特殊词元，若词表中尚不存在，则追加到词表中。建议采用以下接口。
+
+- `__init__(self, vocab, merges, special_tokens=None)` 根据 `vocab: dict[int, bytes]`、`merges: list[tuple[bytes, bytes]]` 和可选的 `special_tokens: list[str] | None = None` 构造分词器。
+- 类方法 `from_files(cls, vocab_filepath, merges_filepath, special_tokens=None)` 从 `vocab_filepath: str` 和 `merges_filepath: str` 读取与 BPE 训练输出格式相同的序列化文件，结合可选的 `special_tokens: list[str] | None = None` 构造并返回 `Tokenizer`。
+- `encode(self, text: str) -> list[int]` 将文本编码为词元 ID 序列。
+- `encode_iterable(self, iterable: Iterable[str]) -> Iterator[int]` 接受字符串可迭代对象（如 Python 文件句柄），返回按需逐个产生词元 ID 的生成器，以便节省内存，处理无法一次载入的大文件。
+- `decode(self, ids: list[int]) -> str` 将词元 ID 序列解码为文本。
+
+实现 `adapters.get_tokenizer`，运行 `uv run pytest tests/test_tokenizer.py`，通过全部测试。
+
+## 解答
+
+# 7. 分词器实验（tokenizer_experiments，4 分）
+
+## 题目
+
+每小题用一至两句话回答。
+
+(a) 从 TinyStories 和 OpenWebText 各抽取 10 篇文档，分别用此前训练的对应分词器（词表大小分别为 10K 和 32K）编码为整数 ID。两个分词器各自的压缩率（字节数/词元数）是多少？
+
+(b) 用 TinyStories 分词器处理 OpenWebText 样本会怎样？比较压缩率或定性描述观察结果，也可以两者都做。
+
+(c) 估算分词器的吞吐量（如字节/秒）。对 The Pile 的 825 GB 文本分词需要多久？
+
+(d) 用各自的分词器将 TinyStories 和 OpenWebText 的训练集与开发集编码为整数词元 ID 序列，供后续训练语言模型使用。建议将 ID 序列化为 `uint16` 类型的 NumPy 数组。为什么 `uint16` 合适？
+
+## 解答
+
+(a)
+
+(b)
+
+(c)
+
+(d)
+
+# 8. 实现线性层（linear，1 分）
+
+## 题目
+
+实现继承 `torch.nn.Module` 的 `Linear` 类，执行线性变换。接口仿照 `nn.Linear`，但不接受偏置参数，也不存储偏置。
+
+- `__init__(self, in_features, out_features, device=None, dtype=None)` 中，`in_features: int` 和 `out_features: int` 分别为输入和输出的最后一维大小，`device: torch.device | None` 和 `dtype: torch.dtype | None` 指定参数的设备和数据类型。
+- `forward(self, x: torch.Tensor) -> torch.Tensor` 对输入执行线性变换。
+
+调用父类构造函数，用 `nn.Parameter` 存储权重 $W$ 本身，形状为 `(out_features, in_features)`，不要存储 $W^\top$。不得使用 `nn.Linear` 或 `nn.functional.linear`。用 `torch.nn.init.trunc_normal_` 初始化，均值为 0，方差为 $2/(d_{in}+d_{out})$，截断区间为 $[-3\sigma,3\sigma]$。
+
+实现 `adapters.run_linear`，在适配器中加载给定权重（可用 `Module.load_state_dict`），运行 `uv run pytest -k test_linear`。
+
+## 解答
+
+# 9. 实现嵌入层（embedding，1 分）
+
+## 题目
+
+实现继承 `torch.nn.Module` 的 `Embedding` 类，按 ID 查找嵌入向量。接口仿照 `nn.Embedding`。
+
+- `__init__(self, num_embeddings, embedding_dim, device=None, dtype=None)` 中，`num_embeddings: int` 为词表大小，`embedding_dim: int` 为向量维度 `d_model`，`device: torch.device | None` 和 `dtype: torch.dtype | None` 指定参数的设备和数据类型。
+- `forward(self, token_ids: torch.Tensor) -> torch.Tensor` 查找给定词元 ID 对应的嵌入向量。
+
+调用父类构造函数，将嵌入矩阵初始化为 `nn.Parameter`，最后一维为 `d_model`。不得使用 `nn.Embedding` 或 `nn.functional.embedding`。用 `torch.nn.init.trunc_normal_` 初始化，均值为 0，方差为 1，截断区间为 $[-3,3]$。
+
+实现 `adapters.run_embedding`，运行并通过 `uv run pytest -k test_embedding`。
+
+## 解答
+
+# 10. 均方根层归一化（rmsnorm，1 分）
+
+## 题目
+
+将 `RMSNorm` 实现为 `torch.nn.Module`。建议采用以下接口。
+
+- `__init__(self, d_model: int, eps: float = 1e-5, device=None, dtype=None)` 中，`d_model` 为隐藏维度，`eps` 用于数值稳定，`device: torch.device | None` 和 `dtype: torch.dtype | None` 指定参数的设备和数据类型。缩放参数初始化为全 1。
+- `forward(self, x: torch.Tensor) -> torch.Tensor` 接受形状为 `(batch_size, sequence_length, d_model)` 的张量，返回相同形状的张量。
+
+归一化前将输入提升为 `torch.float32`，完成后转回原数据类型。
+
+实现 `adapters.run_rmsnorm`，运行并通过 `uv run pytest -k test_rmsnorm`。
+
+## 解答
+
+# 11. 实现逐位置前馈网络（positionwise_feedforward，2 分）
+
+## 题目
+
+实现由 SiLU 激活函数和 GLU 组成的 SwiGLU 前馈网络。为提高数值稳定性，本题可以直接使用 `torch.sigmoid`。设置 $d_{ff}\approx \frac{8}{3}d_{model}$，并确保前馈网络内层维度为 64 的倍数，以充分利用硬件。
+
+实现 `adapters.run_swiglu`，运行并通过 `uv run pytest -k test_swiglu`。
+
+## 解答
+
+# 12. 实现旋转位置编码 RoPE（rope，2 分）
+
+## 题目
+
+实现 `RotaryPositionalEmbedding` 类，对输入张量应用 RoPE。建议采用以下接口。
+
+- `__init__(self, theta: float, d_k: int, max_seq_len: int, device=None)` 构造模块，按需创建缓冲区。`theta` 为 RoPE 的 Θ，`d_k` 为查询和键向量的维度，`max_seq_len` 为最大输入序列长度，`device: torch.device | None` 指定缓冲区的设备。
+- `forward(self, x: torch.Tensor, token_positions: torch.Tensor) -> torch.Tensor` 处理形状为 `(..., seq_len, d_k)` 的输入，返回相同形状的张量。支持任意数量的批次维。`token_positions` 形状为 `(..., seq_len)`，指定输入沿序列维的词元位置。
+
+根据词元位置沿序列维索引余弦和正弦张量，这两个张量可以预先计算。
+
+实现 `adapters.run_rope`，运行并通过 `uv run pytest -k test_rope`。
+
+## 解答
+
+# 13. 实现 softmax（softmax，1 分）
+
+## 题目
+
+编写函数，接收张量和维度 $i$，沿输入张量的第 $i$ 维执行 softmax。输出形状与输入相同，沿第 $i$ 维得到归一化概率分布。为保证数值稳定，沿该维度从每个元素中减去对应的最大值。
+
+实现 `adapters.run_softmax`，运行并通过 `uv run pytest -k test_softmax_matches_pytorch`。
+
+## 解答
+
+# 14. 实现缩放点积注意力（scaled_dot_product_attention，5 分）
+
+## 题目
+
+实现缩放点积注意力函数。键和查询的形状为 `(batch_size, ..., seq_len, d_k)`，值和输出的形状为 `(batch_size, ..., seq_len, d_v)`。省略号代表任意数量的额外批次维，参见第 3.2 节。
+
+支持用户可选传入的布尔掩码，形状为 `(seq_len, seq_len)`。对每个查询，掩码为 `True` 的位置的注意力概率之和应为 1，为 `False` 的位置的概率应为 0。
+
+实现 `adapters.run_scaled_dot_product_attention`。运行 `uv run pytest -k test_scaled_dot_product_attention` 测试三阶张量，运行 `uv run pytest -k test_4d_scaled_dot_product_attention` 测试四阶张量。
+
+## 解答
+
+# 15. 实现因果多头自注意力（multihead_self_attention，5 分）
+
+## 题目
+
+用 `torch.nn.Module` 实现因果多头自注意力。至少接受 `d_model: int`（Transformer 块的输入维度）和 `num_heads: int`（注意力头数）。按 Vaswani 等人的设定，令 $d_k=d_v=d_{model}/h$，其中 $h$ 为头数。
+
+按第 3.4 节的说明，每个位置 $i$ 只能关注 $j\le i$ 的位置。将头维视为批次维，对各头的查询和键应用相同的 RoPE 旋转，值向量不旋转。
+
+实现 `adapters.run_multihead_self_attention`，运行并通过 `uv run pytest -k test_multihead_self_attention`。
+
+## 解答
+
+# 16. 实现 Transformer 块（transformer_block，3 分）
+
+## 题目
+
+按第 3.4 节和图 2 实现前置归一化（pre-norm）的 Transformer 块。至少接受以下参数。
+
+- `d_model: int` 为块的输入维度。
+- `num_heads: int` 为多头自注意力的头数。
+- `d_ff: int` 为逐位置前馈网络的内层维度。
+
+提交通过所给测试的 Transformer 块代码。
+
+实现 `adapters.run_transformer_block`，运行并通过 `uv run pytest -k test_transformer_block`。
+
+## 解答
+
+# 17. 实现 Transformer 语言模型（transformer_lm，3 分）
+
+## 题目
+
+按照第 3.1 节和图 1 组装 Transformer 语言模型。除 Transformer 块的全部构造参数外，至少还应接受以下参数。
+
+- `vocab_size: int` 为词表大小，用于确定词元嵌入矩阵的维度。
+- `context_length: int` 为最大上下文长度，用于确定 RoPE 正弦和余弦缓冲区的维度。
+- `num_layers: int` 为 Transformer 块的数量。
+
+提交通过所给测试的 Transformer 语言模型模块。
+
+实现 `adapters.run_transformer_lm`，运行并通过 `uv run pytest -k test_transformer_lm`。
+
+## 解答
+
+# 18. 估算 Transformer 语言模型的资源开销（transformer_accounting，5 分）
+
+## 题目
+
+(a) 使用本作业的架构构造 GPT-2 XL 规模的模型，配置如下。
+
+| 参数 | 取值 |
+| --- | ---: |
+| `vocab_size` | 50,257 |
+| `context_length` | 1,024 |
+| `num_layers` | 48 |
+| `d_model` | 1,600 |
+| `num_heads` | 25 |
+| `d_ff` | 4,288 |
+
+其中 4,288 是最接近 $\frac{8}{3}\times 1600$ 的 64 的倍数。模型有多少可训练参数？如果每个参数都用单精度浮点数表示，仅加载模型需要多少内存？用一至两句话回答。
+
+(b) 假设输入序列含有 `context_length` 个词元，列出该 GPT-2 XL 规模模型完成一次前向传播所需的矩阵乘法，逐项说明并给出总浮点运算次数（FLOPs）。
+
+(c) 根据以上分析，模型中哪些部分需要的 FLOPs 最多？用一至两句话回答。
+
+(d) 对以下三个规模的 GPT-2 重复分析。模型变大时，Transformer 语言模型中哪些部分的 FLOPs 占比上升，哪些下降？
+
+| 模型 | 层数 | `d_model` | 头数 |
+| --- | ---: | ---: | ---: |
+| small | 12 | 768 | 12 |
+| medium | 24 | 1,024 | 16 |
+| large | 36 | 1,280 | 20 |
+
+分别列出每个模型各组件的 FLOPs 占一次前向传播总 FLOPs 的比例，并用一至两句话概括模型规模对各组件占比的影响。
+
+(e) 将 GPT-2 XL 的上下文长度增加至 16,384。一次前向传播的总 FLOPs 如何变化？各组件的相对贡献如何变化？用一至两句话回答。
+
+## 解答
+
+(a)
+
+(b)
+
+(c)
+
+(d)
+
+(e)
+
+# 19. 实现交叉熵（cross_entropy，1 分）
+
+## 题目
+
+编写函数，接收预测的 logits $o_i$ 和目标 $x_{i+1}$，计算交叉熵 $\ell_i=-\log\operatorname{softmax}(o_i)[x_{i+1}]$。
+
+- 减去最大元素以保证数值稳定。
+- 尽可能消去相互抵消的 log 和 exp。
+- 支持任意额外批次维，返回整个批次的平均值。按第 3.2 节的约定，所有批次维均位于词表维之前。
+
+实现 `adapters.run_cross_entropy`，运行并通过 `uv run pytest -k test_cross_entropy`。
+
+## 解答
+
+# 20. 调整 SGD 学习率（learning_rate_tuning，1 分）
+
+## 题目
+
+学习率是对训练影响最大的超参数之一。将 PDF 第 30–31 页 SGD 示例中的学习率从 1 分别改为 `1e1`、`1e2` 和 `1e3`，每次只训练 10 步。各学习率下损失如何变化？下降更快、更慢，还是发散（训练过程中损失上升）？用一至两句话描述观察结果。
+
+## 解答
+
+# 21. 实现 AdamW（adamw，2 分）
+
+## 题目
+
+继承 `torch.optim.Optimizer` 实现 AdamW 优化器。`__init__` 应接受学习率 $\alpha$ 和超参数 $\beta_1,\beta_2,\epsilon,\lambda$。基类提供的 `self.state` 字典将每个 `nn.Parameter` 对象映射到一个字典，可用来保存该参数所需的状态，如 AdamW 的矩估计。
+
+实现 `adapters.get_adamw_cls`，运行并通过 `uv run pytest -k test_adamw`。
+
+## 解答
+
+# 22. 估算使用 AdamW 训练的资源开销（adamw_accounting，2 分）
+
+## 题目
+
+估算运行 AdamW 所需的内存和计算量。假设所有张量都使用 `float32`。
+
+(a) 使用 AdamW 训练需要多少峰值内存？分别给出参数、激活值、梯度、优化器状态以及总内存的代数表达式。用 `batch_size` 和模型超参数 `vocab_size`、`context_length`、`num_layers`、`d_model`、`num_heads` 表示，假设 $d_{ff}=\frac{8}{3}d_{model}$。
+
+为简化计算，激活值只考虑以下部分。
+
+- Transformer 块中的各个 RMSNorm。
+- 多头自注意力子层的 Q、K、V 投影，$QK^\top$ 矩阵乘法，softmax，值向量的加权求和以及输出投影。
+- 逐位置前馈网络（SwiGLU）中的 $W_1$、$W_2$、门控分支上的 SiLU、逐元素乘积和 $W_3$。
+- 最后的 RMSNorm、输出嵌入以及对 logits 计算的交叉熵。
+
+(b) 代入 GPT-2 XL 规模的模型配置，得到只依赖于 `batch_size` 的表达式。在 80 GB 内存内，最大批量是多少？给出形如 $a\cdot\text{batch_size}+b$ 的表达式，写出 $a,b$ 的数值及最大批量。
+
+(c) 执行一步 AdamW 需要多少 FLOPs？给出代数表达式并简要说明理由。
+
+(d) 模型 FLOPs 利用率（MFU）衡量实际吞吐量（词元/秒）相对于硬件理论峰值所对应吞吐量的比例。NVIDIA H100 的「float32」（实际为 TensorFloat-32，即题中所称的「bfloat19」）理论峰值为 495 TFLOP/s。假设 MFU 为 50%，在单张 H100 上以 1,024 的批量训练 GPT-2 XL 共 400,000 步需要多久？假设反向传播的 FLOPs 是前向传播的两倍。给出小时数并简要说明理由。
+
+## 解答
+
+(a)
+
+(b)
+
+(c)
+
+(d)
+
+# 23. 实现带预热的余弦学习率调度（learning_rate_schedule，1 分）
+
+## 题目
+
+编写函数，接受当前迭代步 $t$、最大学习率 $\alpha_{\max}$、最小学习率 $\alpha_{\min}$、预热步数 $T_w$ 和余弦退火结束步 $T_c$，按第 4.4 节的调度规则返回 $\alpha_t$。
+
+- $t<T_w$ 时，$\alpha_t=\frac{t}{T_w}\alpha_{\max}$。
+- $T_w\le t\le T_c$ 时，$\alpha_t=\alpha_{\min}+\frac12(1+\cos(\frac{t-T_w}{T_c-T_w}\pi))(\alpha_{\max}-\alpha_{\min})$。
+- $t>T_c$ 时，$\alpha_t=\alpha_{\min}$。
+
+实现 `adapters.get_lr_cosine_schedule`，运行并通过 `uv run pytest -k test_get_lr_cosine_schedule`。
+
+## 解答
+
+# 24. 实现梯度裁剪（gradient_clipping，1 分）
+
+## 题目
+
+编写梯度裁剪函数，接收参数列表和最大 $\ell_2$ 范数，按第 4.5 节的定义对所有参数的梯度计算整体范数，原地修改各参数的梯度。使用 PyTorch 默认的 $\epsilon=10^{-6}$。
+
+实现 `adapters.run_gradient_clipping`，运行并通过 `uv run pytest -k test_gradient_clipping`。
+
+## 解答
+
+# 25. 实现数据加载（data_loading，2 分）
+
+## 题目
+
+编写函数，接收包含整数词元 ID 的 NumPy 数组 $x$、`batch_size`、`context_length` 和 PyTorch 设备字符串（如 `'cpu'` 或 `'cuda:0'`）。返回一对张量，分别为采样得到的输入序列和对应的下一词元目标。两个张量都应包含词元 ID，形状均为 `(batch_size, context_length)`，并放在指定设备上。
+
+实现 `adapters.run_get_batch`，运行并通过 `uv run pytest -k test_get_batch`。
+
+## 解答
+
+# 26. 实现模型检查点的保存与加载（checkpointing，1 分）
+
+## 题目
+
+实现以下两个函数。
+
+- `save_checkpoint(model, optimizer, iteration, out)` 将模型、优化器的全部状态和迭代步数写入 `out`。可分别用 `state_dict` 获取状态，再用 `torch.save(obj, out)` 保存。通常用字典组织，也可以采用其他能正确加载的格式。
+- `load_checkpoint(src, model, optimizer)` 从路径或类文件对象 `src` 加载检查点，恢复模型和优化器的状态，并返回保存的迭代步数。可用 `torch.load(src)` 读取，再分别调用 `load_state_dict` 恢复。
+
+两个接口中的参数类型为 `model: torch.nn.Module`、`optimizer: torch.optim.Optimizer`。保存时的 `iteration` 为 `int`，`out` 和 `src` 均支持 `str | os.PathLike | typing.BinaryIO | typing.IO[bytes]`。
+
+实现 `adapters.run_save_checkpoint` 和 `adapters.run_load_checkpoint`，运行并通过 `uv run pytest -k test_checkpointing`。
+
+## 解答
+
+# 27. 整合训练循环（training_together，4 分）
+
+## 题目
+
+编写脚本，在用户提供的输入上运行训练循环并训练模型。建议至少支持以下功能。
+
+- 配置和控制模型及优化器的各项超参数。
+- 使用 `np.memmap` 节省内存，高效加载大型训练集和验证集。
+- 将检查点序列化到用户指定的路径。
+- 定期记录训练和验证表现，例如输出到控制台或发送至 Weights & Biases 等外部服务。
+
+## 解答
+
+# 28. 解码（decoding，3 分）
+
+## 题目
+
+实现从语言模型解码的函数。建议支持以下功能。
+
+- 根据用户提供的提示 $x_{1:t}$ 采样续写，直到遇到 `<|endoftext|>`。
+- 允许用户控制最多生成的词元数。
+- 采样前根据指定温度对预测下一词元的分布进行 softmax 温度缩放。
+- 根据用户指定的阈值进行 top-p 采样（也称核采样）。
+
+## 解答
+
+# 29. 记录实验（experiment_log，3 分）
+
+## 题目
+
+为训练和评估代码建立实验跟踪机制，记录实验及损失曲线。定期评估验证损失，同时记录梯度更新步数和实际经过的时间，使损失曲线可以分别以这两者为横轴。
+
+提交实验日志相关代码和一份实验记录文档，涵盖第 7 节后续各题中做过的所有尝试。
+
+## 解答
+
+# 30. 调整语言模型的学习率（learning_rate，3 分，预计 2 B200 小时）
+
+## 题目
+
+学习率是最重要的待调超参数之一。使用已训练的基础模型回答以下问题。
+
+第 7.2.1 节给出的 TinyStories 起始配置为词表大小 10,000，上下文长度 256，`d_model=512`，`d_ff=1344`，RoPE 的 $\Theta=10000$，4 层，16 个头，非嵌入参数约 1,700 万。批量大小、总步数与上下文长度的乘积应约为 327,680,000 个词元。尝试改变词表大小，观察词表和模型行为的变化，并改变上下文长度，观察每步耗时和最终困惑度。通过试验选择学习率、预热设置、AdamW 的 $\beta_1,\beta_2,\epsilon$ 和权重衰减。
+
+(a) 扫描多个学习率，报告各次训练的最终损失，若优化器发散则注明。提交不同学习率下的学习曲线，解释超参数搜索策略，并提交一个在 TinyStories 上每词元验证损失不超过 1.45 的模型。
+
+低算力提示：使用 CPU 或 MPS 时，将训练词元总数减至约 40,000,000，可将验证损失目标放宽至 2.00。若共训练 $N$ 步，建议让余弦衰减在第 $N$ 步恰好达到最小学习率。MPS 上不要启用 TF32 内核。
+
+(b) 一种经验说法是最佳学习率位于「稳定性的边缘」。研究训练开始发散的学习率与最佳学习率之间的关系。提交逐渐增大学习率时的学习曲线，至少包含一次发散的训练，并分析这与收敛速度有何关系。
+
+## 解答
+
+(a) 学习曲线与搜索策略
+
+(a) 达到验证损失目标的模型
+
+(b) 发散实验与收敛速度分析
+
+# 31. 改变批量大小（batch_size_experiment，1 分，预计 1 B200 小时）
+
+## 题目
+
+将批量大小从 1 一直调整到 GPU 显存允许的上限。中间至少尝试几种不同的批量大小，包括 64 和 128 等典型值。
+
+提交不同批量大小下的学习曲线，必要时重新优化学习率。用几句话讨论观察结果及批量大小对训练的影响。
+
+## 解答
+
+学习曲线
+
+讨论
+
+# 32. 生成文本（generate，1 分）
+
+## 题目
+
+使用自己的解码器和训练好的检查点，报告模型生成的文本。为获得流畅的输出，可能需要调整温度、top-p 等解码参数。
+
+提交至少 256 个词元的生成文本，若先遇到 `<|endoftext|>` 则在第一次出现时停止。简评输出的流畅度，并讨论至少两个影响输出质量的因素。
+
+## 解答
+
+# 33. 移除 RMSNorm 并训练（layer_norm_ablation，1 分，预计 0.5 B200 小时）
+
+## 题目
+
+移除 Transformer 中所有 RMSNorm 并训练。使用之前的最佳学习率会怎样？降低学习率能否让训练恢复稳定？
+
+提交移除 RMSNorm 后的训练学习曲线，以及最佳学习率下的学习曲线。用几句话评论 RMSNorm 的影响。
+
+## 解答
+
+学习曲线
+
+评论
+
+# 34. 实现后置归一化并训练（pre_norm_ablation，1 分，预计 0.5 B200 小时）
+
+## 题目
+
+将前置归一化（pre-norm）的 Transformer 改为后置归一化（post-norm），即按公式（27）和（28）在残差相加之后应用 RMSNorm。训练后置归一化模型，观察结果。
+
+提交后置归一化 Transformer 的学习曲线，与前置归一化模型进行比较。
+
+## 解答
+
+# 35. 实现 NoPE（no_pos_emb，1 分，预计 0.5 B200 小时）
+
+## 题目
+
+修改使用 RoPE 的 Transformer，完全移除位置嵌入信息，观察结果。提交比较 RoPE 与 NoPE 表现的学习曲线。
+
+## 解答
+
+# 36. 比较 SwiGLU 与 SiLU（swiglu_ablation，1 分，预计 0.5 B200 小时）
+
+## 题目
+
+比较 SwiGLU 前馈网络与使用 SiLU 激活、不含门控线性单元（GLU）的前馈网络，检验门控的重要性。按公式（29），$\operatorname{FFN}_{\mathrm{SiLU}}(x)=W_2\operatorname{SiLU}(W_1x)$。
+
+SwiGLU 的内层维度约为 $\frac83d_{model}$，且为 64 的倍数。SiLU 基线应设 $d_{ff}=4d_{model}$，使两种网络的参数量大致相同。
+
+提交两种网络在参数量大致相同时的学习曲线，并用几句话讨论发现。
+
+## 解答
+
+学习曲线
+
+讨论
+
+# 37. 在 OpenWebText 上实验（main_experiment，2 分，预计 2 B200 小时）
+
+## 题目
+
+使用与 TinyStories 实验相同的模型架构和总训练迭代次数，在 OpenWebText 上训练语言模型。模型表现如何？可能需要重新调整学习率或批量大小等超参数。
+
+- 提交模型在 OpenWebText 上的学习曲线。描述损失与 TinyStories 实验有何差异，应如何解读这些损失？
+- 按 TinyStories 生成实验的相同格式，提交 OpenWebText 模型生成的文本。文本是否流畅？为什么在模型和计算预算相同的情况下，输出质量更差？
+
+## 解答
+
+学习曲线与损失分析
+
+生成文本与质量分析
+
+# 38. 排行榜（leaderboard，6 分，预计 10 B200 小时）
+
+## 题目
+
+按照第 7.5 节的排行榜规则训练模型，目标是在 0.75 B200 小时内尽量降低语言模型的验证损失。
+
+- 单次提交在一张 B200 上最多运行 45 分钟。使用 SLURM 或 Modal 时可在提交脚本中设置时限。
+- 只能使用课程提供的 OpenWebText 训练集。在上述排行榜规则范围内可自行调整架构和超参数。建议先在 OpenWebText 的小子集或 TinyStories 上测试修改，再进行完整训练。
+
+提交最终记录的验证损失、对应的学习曲线以及所做修改的说明。曲线必须清楚地以实际经过的时间为横轴，显示耗时少于 45 分钟。排行榜提交的验证损失应低于朴素基线 5.0。按[课程排行榜仓库](https://github.com/stanford-cs336/assignment1-basics-leaderboard)的 README 说明提交拉取请求。
+
+## 解答
