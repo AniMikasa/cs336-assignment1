@@ -3,7 +3,7 @@ import os
 from collections import Counter, defaultdict
 from typing import TypeAlias
 
-from .pretokenization import parallel_pretokenize
+from .pretokenization import DEFAULT_CHUNK_SIZE_MB, parallel_pretokenize
 
 
 Pair: TypeAlias = tuple[bytes, bytes]
@@ -87,6 +87,7 @@ def train_bpe(
     special_tokens: list[str],
     *,
     num_processes: int | None = None,
+    chunk_size_mb: int = DEFAULT_CHUNK_SIZE_MB,
 ) -> tuple[dict[int, bytes], list[Pair]]:
     """
     Train a byte-level BPE tokenizer.
@@ -147,6 +148,7 @@ def train_bpe(
         os.fspath(input_path),
         special_tokens,
         num_processes,
+        chunk_size_mb=chunk_size_mb,
     )
 
     if not word_freq:

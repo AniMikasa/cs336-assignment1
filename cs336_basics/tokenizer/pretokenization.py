@@ -7,19 +7,16 @@ from typing import BinaryIO, Sequence
 import regex as re
 
 
+DEFAULT_CHUNK_SIZE_MB = 16
+
 REGEX = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
+PRETOKEN_PATTERN = re.compile(REGEX)
 
 
 def pretokenize(text: str) -> Counter[bytes]:
-    """
-    Split text into GPT-2 pre-tokens and count their frequencies.
-
-    Returns:
-        Counter[bytes]: pre-token -> frequency
-    """
     return Counter(
         match.group().encode("utf-8")
-        for match in re.finditer(REGEX, text)
+        for match in PRETOKEN_PATTERN.finditer(text)
     )
 
 
@@ -68,62 +65,42 @@ def split_special_tokens(
 
 def find_chunk_boundaries(
     file: BinaryIO,
-    desired_num_chunks: int,
+    chunk_size_bytes: int,
     split_special_tokens: list[bytes],
 ) -> list[int]:
+    """Target a byte size, cutting only at complete special-token boundaries."""
+    if chunk_size_bytes <= 0:
+        raise ValueError("chunk_size_bytes must be positive.")
 
     file.seek(0, os.SEEK_END)
     file_size = file.tell()
     file.seek(0)
-
-    if file_size == 0:
+    if not file_size:
         return [0]
-
-    if not split_special_tokens:
+    if not split_special_tokens or file_size <= chunk_size_bytes:
         return [0, file_size]
 
-    chunk_size = file_size // desired_num_chunks
+    tokens = sorted(set(split_special_tokens), key=lambda t: (-len(t), t))
+    pattern = re.compile(b"|".join(re.escape(token) for token in tokens))
+    boundaries = [0]
+    # Retain enough bytes to resolve even the longest token across reads.
+    overlap = len(tokens[0]) - 1
+    carry = b""
+    while file.tell() < file_size:
+        offset = file.tell() - len(carry)
+        data = carry + file.read(1024 * 1024)
+        limit = len(data) if file.tell() == file_size else max(0, len(data) - overlap)
+        consumed = limit
+        for match in pattern.finditer(data):
+            if match.start() >= limit:
+                break
+            consumed = max(consumed, match.end())
+            position = offset + match.start()
+            if position - boundaries[-1] >= chunk_size_bytes:
+                boundaries.append(position)
+        carry = data[consumed:]
 
-    chunk_boundaries = [
-        i * chunk_size
-        for i in range(desired_num_chunks + 1)
-    ]
-
-    chunk_boundaries[-1] = file_size
-
-    tokens = sorted(
-        set(split_special_tokens),
-        key=lambda token: (-len(token), token),
-    )
-
-    pattern = re.compile(
-        b"|".join(re.escape(token) for token in tokens)
-    )
-
-    data = file.read()
-
-    bi = 1
-
-    for match in pattern.finditer(data):
-
-        position = match.start()
-
-        while (
-            bi < desired_num_chunks
-            and chunk_boundaries[bi] <= position
-        ):
-            chunk_boundaries[bi] = position
-            bi += 1
-
-        if bi == desired_num_chunks:
-            break
-
-    while bi < desired_num_chunks:
-        chunk_boundaries[bi] = file_size
-        bi += 1
-
-    return sorted(set(chunk_boundaries))
-
+    return boundaries + [file_size]
 
 
 def process_chunk(
@@ -132,10 +109,6 @@ def process_chunk(
     end: int,
     special_tokens: Sequence[str],
 ) -> Counter[bytes]:
-    """
-    Read one chunk, remove special tokens, perform
-    pre-tokenization, and return local frequencies.
-    """
 
     with open(input_path, "rb") as f:
         f.seek(start)
@@ -145,26 +118,31 @@ def process_chunk(
             errors="ignore",
         )
 
-    counts = Counter()
-
     # Split around special tokens.
     text_segments = split_special_tokens(
         chunk,
         special_tokens,
     )
 
-    # Pre-tokenize each segment independently.
-    for segment in text_segments:
-        counts.update(pretokenize(segment))
+    # Count all pre-tokens using only one Counter.
+    return Counter(
+        match.group().encode("utf-8")
+        for segment in text_segments
+        for match in PRETOKEN_PATTERN.finditer(segment)
+    )
 
-    return counts
 
+
+def _process_task(task: tuple[str, int, int, list[str]]) -> Counter[bytes]:
+    return process_chunk(*task)
 
 
 def parallel_pretokenize(
     input_path: str,
     special_tokens: list[str],
     num_processes: int | None = None,
+    *,
+    chunk_size_mb: int = DEFAULT_CHUNK_SIZE_MB,
 ) -> Counter[bytes]:
     """
     Parallel pre-tokenization of a text corpus.
@@ -192,7 +170,7 @@ def parallel_pretokenize(
     with open(input_path, "rb") as f:
         boundaries = find_chunk_boundaries(
             file=f,
-            desired_num_chunks=num_processes,
+            chunk_size_bytes=chunk_size_mb * 1024 * 1024,
             split_special_tokens=special_token_bytes,
         )
 
@@ -208,25 +186,15 @@ def parallel_pretokenize(
     if not tasks:
         return Counter()
 
-    # 3. Process chunks.
-    if len(tasks) == 1:
-        partial_counts = [
-            process_chunk(*tasks[0])
-        ]
-
-    else:
-        with mp.Pool(
-            processes=min(num_processes, len(tasks))
-        ) as pool:
-            partial_counts = pool.starmap(
-                process_chunk,
-                tasks,
-            )
-
-    # 4. Aggregate local Counters.
+    # Aggregate each result immediately, even when one worker handles many chunks.
+    workers = min(num_processes, len(tasks))
     total_counts = Counter()
-
-    for counts in partial_counts:
-        total_counts.update(counts)
+    if workers == 1:
+        for task in tasks:
+            total_counts.update(process_chunk(*task))
+    else:
+        with mp.Pool(processes=workers) as pool:
+            for counts in pool.imap_unordered(_process_task, tasks, chunksize=1):
+                total_counts.update(counts)
 
     return total_counts
