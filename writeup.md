@@ -551,6 +551,8 @@ $$
 
 ## 解答
 
+见 [数据加载实现](cs336_basics/training/data.py)。
+
 # 26. 实现模型检查点的保存与加载（checkpointing，1 分）
 
 ## 题目
@@ -566,6 +568,8 @@ $$
 
 ## 解答
 
+见 [模型检查点的保存与加载](cs336_basics/training/checkpoint.py)。
+
 # 27. 整合训练循环（training_together，4 分）
 
 ## 题目
@@ -578,6 +582,8 @@ $$
 - 定期记录训练和验证表现，例如输出到控制台或发送至 Weights & Biases 等外部服务。
 
 ## 解答
+
+见 [训练循环实现](scripts/train_lm.py)。
 
 # 28. 解码（decoding，3 分）
 
@@ -601,6 +607,9 @@ $$
 提交实验日志相关代码和一份实验记录文档，涵盖第 7 节后续各题中做过的所有尝试。
 
 ## 解答
+
+使用 swarnLab 实时跟踪实验指标，并存到本地`artifacts/lm/<数据集>/<实验名>/metrics.json` ，见 [实验跟踪实现](scripts/train_lm.py)。
+
 
 # 30. 调整语言模型的学习率（learning_rate，3 分，预计 2 B200 小时）
 

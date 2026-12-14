@@ -39,6 +39,4 @@ VOLUME_MOUNTS: dict[
     f"/root/{DATA_PATH}": user_volume,
 }
 
-
-def secrets(include_huggingface_secret: bool = False) -> list[modal.Secret]:
-    return []
+SWANLAB_SECRET = modal.Secret.from_name("swanlab-secret", required_keys=["SWANLAB_API_KEY"])
