@@ -598,6 +598,8 @@ $$
 
 ## 解答
 
+见 [解码实现](cs336_basics/decoder.py) 和 [交互式推理脚本](scripts/generate.py)。
+
 # 29. 记录实验（experiment_log，3 分）
 
 ## 题目
