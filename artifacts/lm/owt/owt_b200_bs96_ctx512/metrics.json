@@ -1,0 +1,135 @@
+{
+  "dataset": "owt",
+  "config": {
+    "model": {
+      "context_length": 512,
+      "d_model": 768,
+      "d_ff": 2048,
+      "norm": "pre",
+      "pos_emb": "rope",
+      "ffn": "swiglu",
+      "num_layers": 12,
+      "num_heads": 12,
+      "rope_theta": 10000.0,
+      "vocab_size": 32000
+    },
+    "optimizer": {
+      "lr": 0.002,
+      "betas": [
+        0.9,
+        0.95
+      ],
+      "eps": 1e-08,
+      "weight_decay": 0.1
+    },
+    "schedule": {
+      "max_learning_rate": 0.002,
+      "min_learning_rate": 0.0002,
+      "warmup_iters": 500,
+      "cosine_cycle_iters": 10000
+    },
+    "batch_size": 96,
+    "max_steps": 10000,
+    "max_l2_norm": 1.0,
+    "log_interval": 50,
+    "eval_interval": 300,
+    "eval_batches": 10,
+    "checkpoint_interval": 2000,
+    "seed": 42
+  },
+  "parameters": 134105856,
+  "history": [
+    {
+      "step": 1,
+      "tokens_seen": 49152,
+      "lr": 4e-06,
+      "train_loss": 10.39723014831543,
+      "tokens_per_second": 12131.679299670806,
+      "elapsed_seconds": 4.051565453000002,
+      "gpu_peak_gib": {
+        "allocated": 105.85768461227417,
+        "reserved": 116.8671875
+      }
+    },
+    {
+      "step": 50,
+      "tokens_seen": 2457600,
+      "lr": 0.0002,
+      "train_loss": 9.062932851363202,
+      "tokens_per_second": 49611.07144796374,
+      "elapsed_seconds": 52.599591674,
+      "gpu_peak_gib": {
+        "allocated": 106.87284231185913,
+        "reserved": 128.5859375
+      }
+    },
+    {
+      "step": 100,
+      "tokens_seen": 4915200,
+      "lr": 0.0004,
+      "train_loss": 6.963777465820312,
+      "tokens_per_second": 50788.235633436496,
+      "elapsed_seconds": 100.990037653,
+      "gpu_peak_gib": {
+        "allocated": 106.87284231185913,
+        "reserved": 128.5859375
+      }
+    },
+    {
+      "step": 150,
+      "tokens_seen": 7372800,
+      "lr": 0.0006,
+      "train_loss": 6.2627099609375,
+      "tokens_per_second": 50800.237831309736,
+      "elapsed_seconds": 149.368816944,
+      "gpu_peak_gib": {
+        "allocated": 106.87284231185913,
+        "reserved": 128.5859375
+      }
+    },
+    {
+      "step": 200,
+      "tokens_seen": 9830400,
+      "lr": 0.0008,
+      "train_loss": 5.879578857421875,
+      "tokens_per_second": 50800.87949820529,
+      "elapsed_seconds": 197.74722992300002,
+      "gpu_peak_gib": {
+        "allocated": 106.87284231185913,
+        "reserved": 128.5859375
+      }
+    },
+    {
+      "step": 250,
+      "tokens_seen": 12288000,
+      "lr": 0.001,
+      "train_loss": 5.626925659179688,
+      "tokens_per_second": 50804.23069909238,
+      "elapsed_seconds": 246.12187775900003,
+      "gpu_peak_gib": {
+        "allocated": 106.87284231185913,
+        "reserved": 128.5859375
+      }
+    },
+    {
+      "step": 300,
+      "tokens_seen": 14745600,
+      "lr": 0.0012,
+      "train_loss": 5.430283203125,
+      "tokens_per_second": 50809.310015282506,
+      "valid_loss": 5.360193729400635,
+      "elapsed_seconds": 297.763058141,
+      "gpu_peak_gib": {
+        "allocated": 106.87284231185913,
+        "reserved": 128.5859375
+      }
+    }
+  ],
+  "swanlab_id": "nvbj5mry",
+  "gpu_peak_gib": {
+    "allocated": 106.87284231185913,
+    "reserved": 128.5859375
+  },
+  "best_step": 300,
+  "best_valid_loss": 5.360193729400635
+}
