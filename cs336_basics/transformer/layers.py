@@ -7,6 +7,7 @@ from torch import nn
 
 class Linear(nn.Module):
     """线性层实现"""
+
     def __init__(
         self,
         in_features: int,
@@ -25,6 +26,7 @@ class Linear(nn.Module):
 
 class Embedding(nn.Module):
     """嵌入层实现"""
+
     def __init__(
         self,
         num_embeddings: int,
@@ -42,6 +44,7 @@ class Embedding(nn.Module):
 
 class RMSNorm(nn.Module):
     """沿最后一维进行均方根归一化，并应用可学习的缩放权重。"""
+
     def __init__(
         self,
         d_model: int,
@@ -67,8 +70,23 @@ def silu(x: torch.Tensor) -> torch.Tensor:
     return x * torch.sigmoid(x)
 
 
+def resolve_d_ff(d_model: int, ffn: str, d_ff: int | None = None) -> int:
+    """按前馈网络类型选择内层宽度，显式给出的宽度优先。"""
+    if ffn not in ("swiglu", "silu"):
+        raise ValueError("ffn 必须为 swiglu 或 silu")
+    if d_ff is not None:
+        if d_ff <= 0:
+            raise ValueError("d_ff 必须为正数")
+        return d_ff
+    if ffn == "silu":
+        return 4 * d_model
+    # SwiGLU 有三个投影，将 8/3 倍模型宽度取到最接近的正 64 倍数。
+    return max(64, 64 * round(d_model / 24))
+
+
 class SwiGLU(nn.Module):
     """使用三个无偏置线性投影的逐位置前馈网络。"""
+
     def __init__(
         self,
         d_model: int,
@@ -77,12 +95,29 @@ class SwiGLU(nn.Module):
         dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
-        if d_ff is None:
-            # 将 8/3 倍隐藏维度取到最接近的正 64 倍数。
-            d_ff = max(64, 64 * round(d_model / 24))
+        d_ff = resolve_d_ff(d_model, "swiglu", d_ff)
         self.w1 = Linear(d_model, d_ff, device=device, dtype=dtype)
         self.w2 = Linear(d_ff, d_model, device=device, dtype=dtype)
         self.w3 = Linear(d_model, d_ff, device=device, dtype=dtype)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.w2(silu(self.w1(x)) * self.w3(x))
+
+
+class SiLUFFN(nn.Module):
+    """使用两个无偏置线性投影和 SiLU 激活的非门控前馈网络。"""
+
+    def __init__(
+        self,
+        d_model: int,
+        d_ff: int | None = None,
+        device: torch.device | None = None,
+        dtype: torch.dtype | None = None,
+    ) -> None:
+        super().__init__()
+        d_ff = resolve_d_ff(d_model, "silu", d_ff)
+        self.w1 = Linear(d_model, d_ff, device=device, dtype=dtype)
+        self.w2 = Linear(d_ff, d_model, device=device, dtype=dtype)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.w2(silu(self.w1(x)))

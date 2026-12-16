@@ -20,6 +20,9 @@
 │   ├── evaluate_tokenizer.py  # 评估分词器
 │   ├── encode_dataset.py      # 将语料编码为 uint16 词元序列
 │   ├── train_lm.py            # 训练、验证和断点续训
+│   ├── sweep_lr.py            # 并行搜索峰值学习率
+│   ├── sweep_batch.py         # 固定词元预算比较批量大小
+│   ├── sweep_utils.py         # 并发调度和实验汇总
 │   └── generate.py            # 单轮交互式推理
 ├── artifacts/           # 本地实验报告
 ├── data/                # 本地数据目录
@@ -65,17 +68,72 @@ uv run modal run scripts/train_lm.py \
 
 续训时保留原命令的训练配置，追加 `--resume` 从最新完整检查点继续，或追加 `--resume-step 2000` 从第 2,000 步另开实验。两者只能选一个。
 
+## 架构消融（第 33～36 题）
+
+`train_lm.py` 和 `sweep_lr.py` 共用以下开关。默认模型为 Pre-Norm、RoPE 和 SwiGLU。做单项对照时，每次只改一项，并为实验指定独立名称。
+
+| 题号 | 命令行参数 | 改动 |
+| --- | --- | --- |
+| 33 | `--norm none` | 移除所有 RMSNorm，包括输出层前的归一化 |
+| 34 | `--norm post` | 在块内每次残差相加后做 RMSNorm，保留模型末尾的 RMSNorm |
+| 35 | `--pos-emb none` | 关闭 RoPE，保留因果掩码 |
+| 36 | `--ffn silu` | 使用两个线性投影和 SiLU 激活，移除门控 |
+
+以第 36 题为例，省略 `--d-ff` 时，模型宽度为 512 的 SwiGLU 和 SiLU 分别使用 1,344 和 2,048 的内层宽度。显式设置 `--d-ff` 会覆盖自动选择。
+
+```bash
+uv run modal run scripts/train_lm.py \
+    --dataset tinystories --run-name silu --ffn silu --swanlab
+```
+
+第 33 题可用同一无归一化架构对比多个学习率。下面的示例运行完整训练，实际学习率请根据第 30 题结果选择。
+
+```bash
+uv run modal run scripts/sweep_lr.py \
+    --dataset tinystories --sweep-name no_norm --norm none \
+    --rates 0.001,0.0003,0.0001 --stop-step 0 --swanlab
+```
+
+断点续训时保留原架构参数。推理脚本会从 `metrics.json` 自动恢复模型架构。
+
+## 并行搜索学习率
+
+[sweep_lr.py](scripts/sweep_lr.py) 复用单次训练脚本。下面的命令在两个端点之间按对数间距取 5 个峰值学习率，最低学习率设为各自峰值的 10%。最多同时运行 2 个实验，每个实验单独申请一张 A10。
+
+```bash
+uv run modal run scripts/sweep_lr.py \
+    --dataset tinystories --sweep-name lr01 --parallelism 2 \
+    --lr-low 0.0003 --lr-high 0.03 --trials 5 --min-lr-ratio 0.1 \
+    --max-steps 40000 --stop-step 3000 --swanlab
+```
+
+默认沿用 40,000 步的学习率调度，在第 3,000 步验证并保存检查点。按初筛终点的验证损失比较各组，运行结果和续训命令保存在本地 `artifacts/lm/tinystories/sweeps/lr01.json`。新搜索请更换 `--sweep-name`。将 `--stop-step` 设为 `0` 可让每组直接跑完整周期。
+
+## 批量大小实验（第 31 题）
+
+从本地基线报告读取模型、学习率、随机种子和训练预算。以基线 3,000 步对应的词元数为预算，所有组（包括批量 32）均在 A10 上从头训练 24,576,000 个词元。预热、退火和记录间隔按批量大小反向缩放。每次验证仍使用基线的 20 批 × 32 条序列。
+
+```bash
+uv run modal run scripts/sweep_batch.py \
+    --sweep-name batch01 --baseline lr_fine_03_lr0.0015 \
+    --batch-sizes 1,8,16,32,64,128,160 --reference-steps 3000 \
+    --gpu A10 --parallelism 3 --swanlab
+```
+
+- 加 `--dry-run` 可预览步数和词元预算，不提交 GPU 训练。批量 1 需 96,000 步，160 可能超过显存上限。
+- 汇总和曲线数据保存在 `artifacts/lm/tinystories/sweeps/batch01.json` 和同名 CSV。比较学习曲线时用 `tokens_seen` 作横轴。加 `--reference-steps 0` 可使用完整训练预算。
+
 ## 交互式推理
 
 使用 [generate.py](scripts/generate.py) 加载同一数据集和实验名下的检查点。
 
 ```bash
-uv run modal run scripts/generate.py \
+uv run modal run --quiet scripts/generate.py \
     --dataset tinystories --run-name baseline --checkpoint best \
     --max-new-tokens 256 --temperature 0.8 --top-p 0.9 --gpu A10
 ```
 
-在终端输入一行提示词，例如 `Once upon a time`，按回车后才会请求远程 GPU。程序只输出续写内容，遇到结束符或达到生成上限后退出。
+`--quiet` 关闭 Modal 的进度动画，避免干扰终端输入。在终端输入一行提示词，例如 `Once upon a time`，按回车后才会请求远程 GPU。程序输出续写内容，遇到结束符或达到生成上限后退出。
 
 | 参数 | 用法 |
 | --- | --- |

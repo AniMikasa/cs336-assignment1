@@ -1,6 +1,6 @@
 r"""单轮文本续写。先在本地输入提示词，再调用 Modal 生成一次并退出。
 
-uv run modal run scripts/generate.py \
+uv run modal run --quiet scripts/generate.py \
     --dataset tinystories --run-name baseline --checkpoint best \
     --max-new-tokens 256 --temperature 0.8 --top-p 0.9 --gpu A10
 
@@ -83,11 +83,12 @@ def main(
 
     # 等待用户输入期间不启动远程 GPU。
     try:
-        prompt = input("请输入提示词：")
+        prompt = input("请输入提示词，按回车生成：")
     except EOFError:
         return
     if not prompt.strip():
         return
+    print("正在请求远程 GPU 并生成文本……", flush=True)
     result = complete.with_options(gpu=gpu).remote(
         prompt, dataset, run_name, checkpoint, max_new_tokens, temperature, top_p
     )

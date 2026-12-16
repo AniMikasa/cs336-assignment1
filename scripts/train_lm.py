@@ -4,8 +4,8 @@ uv run modal run scripts/train_lm.py \
     --dataset tinystories --run-name baseline \
     --gpu A10 --cpu 2.0 --memory 8192 \
     --batch-size 32 --context-length 256 \
-    --d-model 512 --num-layers 4 --num-heads 16 --d-ff 1344 \
-    --rope-theta 10000.0 --max-steps 40000 \
+    --d-model 512 --num-layers 4 --num-heads 16 --norm pre --pos-emb rope --ffn swiglu \
+    --rope-theta 10000.0 --max-steps 40000 --stop-step 0 \
     --max-lr 0.001 --min-lr 0.0001 --warmup-steps 1000 \
     --beta1 0.9 --beta2 0.95 --eps 1e-8 --weight-decay 0.1 \
     --max-l2-norm 1.0 --log-interval 100 \
@@ -13,6 +13,7 @@ uv run modal run scripts/train_lm.py \
     --checkpoint-interval 2000 --keep-last 0 \
     --seed 42 --no-resume --resume-step 0 --swanlab
 
+省略 --d-ff 时按前馈网络类型自动计算宽度。--norm 可选 pre、post、none，--pos-emb 可选 rope、none。
 训练容器固定加载 swanlab-secret。仅指定 --swanlab 时上传实验指标。
 
 train OWT : --dataset owt
@@ -36,7 +37,20 @@ from cs336_basics.training.checkpoint import load_checkpoint, save_checkpoint
 from cs336_basics.training.data import get_batch
 from cs336_basics.training.losses import cross_entropy
 from cs336_basics.training.optim import AdamW, get_lr_cosine_schedule, gradient_clipping
+from cs336_basics.transformer.layers import resolve_d_ff
 from cs336_basics.transformer.model import TransformerLM
+
+
+BASELINE_ARCH = {"norm": "pre", "pos_emb": "rope", "ffn": "swiglu"}
+
+
+def architecture_options(d_model: int, d_ff: int | None, norm: str, pos_emb: str, ffn: str) -> dict:
+    """在申请 GPU 前检查消融参数，并记录实际使用的前馈层宽度。"""
+    if norm not in ("pre", "post", "none"):
+        raise ValueError("--norm 必须为 pre、post 或 none")
+    if pos_emb not in ("rope", "none"):
+        raise ValueError("--pos-emb 必须为 rope 或 none")
+    return dict(d_model=d_model, d_ff=resolve_d_ff(d_model, ffn, d_ff), norm=norm, pos_emb=pos_emb, ffn=ffn)
 
 
 def open_split(folder: Path, split: str, metadata: dict) -> np.memmap:
@@ -173,6 +187,8 @@ def train_lm(
     keep_last: int,
     source_dir: str,
     use_swanlab: bool = False,
+    stop_step: int = 0,
+    show_progress: bool = True,
 ) -> dict:
     root = Path("/root") / DATA_PATH
     folder = root / "artifacts/tokenized" / dataset
@@ -191,7 +207,8 @@ def train_lm(
     model_args["vocab_size"] = metadata["vocab_size"]
     context_length = model_args["context_length"]
     batch_size = config["batch_size"]
-    max_steps = config["max_steps"]
+    # 初筛可提前结束，学习率仍按完整训练周期调度。
+    end_step = stop_step or config["max_steps"]
     seed = config["seed"]
     device = torch.device("cuda")
     torch.cuda.init()
@@ -219,6 +236,8 @@ def train_lm(
         report = json.loads((source / "metrics.json").read_text())
         # 兼容旧实验报告中的混合精度开关。
         report["config"].pop("bf16", None)
+        # 早期检查点固定使用 Pre-Norm、RoPE 和 SwiGLU。
+        report["config"]["model"] = {**BASELINE_ARCH, **report["config"]["model"]}
         if report["config"] != config or report["dataset"] != dataset:
             raise ValueError("续训请使用原实验的训练配置")
         start_step = load_checkpoint(checkpoint, model, optimizer)
@@ -238,24 +257,39 @@ def train_lm(
             row = report["history"][-1]
             if "valid_loss" not in row:
                 row["valid_loss"] = evaluate(
-                    model, valid_data, batch_size, context_length, device, config["eval_batches"], seed
+                    model,
+                    valid_data,
+                    config.get("eval_batch_size", batch_size),
+                    context_length,
+                    device,
+                    config["eval_batches"],
+                    seed,
                 )
             record_gpu_peak(report, row, device)
             checkpoints.mkdir(parents=True, exist_ok=True)
             save_progress(checkpoints, model, optimizer, report, row, True, keep_last)
 
-    print(f"{dataset} | {torch.cuda.get_device_name()} | {report['parameters']:,} parameters | step {start_step}")
+    if show_progress:
+        print(f"{dataset} | {torch.cuda.get_device_name()} | {report['parameters']:,} parameters | step {start_step}")
     model.train()
     last_step = start_step
     loss_sum = torch.zeros((), device=device)
     latest_valid_loss = next((r["valid_loss"] for r in reversed(report["history"]) if "valid_loss" in r), None)
     # 进度条每步刷新，训练指标仍按配置的间隔统计。
     with (
-        track_experiment(use_swanlab and start_step < max_steps, output.name, report) as run,
-        tqdm(total=max_steps, initial=start_step, desc=dataset, unit="step", miniters=1, mininterval=0) as progress,
+        track_experiment(use_swanlab and start_step < end_step, output.name, report) as run,
+        tqdm(
+            total=end_step,
+            initial=start_step,
+            desc=dataset,
+            unit="step",
+            miniters=1,
+            mininterval=0,
+            disable=not show_progress,
+        ) as progress,
     ):
         started = interval_start = time.perf_counter()
-        for step in range(start_step + 1, max_steps + 1):
+        for step in range(start_step + 1, end_step + 1):
             lr = get_lr_cosine_schedule(step, **config["schedule"])
             for group in optimizer.param_groups:
                 group["lr"] = lr
@@ -268,8 +302,8 @@ def train_lm(
             optimizer.step()
             loss_sum += loss.detach()
 
-            save = step % config["checkpoint_interval"] == 0 or step == max_steps
-            validate = step % config["eval_interval"] == 0 or step == max_steps
+            save = step % config["checkpoint_interval"] == 0 or step == end_step
+            validate = step % config["eval_interval"] == 0 or step == end_step
             if not (save or validate or step % config["log_interval"] == 0 or step == 1):
                 progress.update(1)
                 continue
@@ -288,7 +322,13 @@ def train_lm(
             )
             if validate:
                 row["valid_loss"] = evaluate(
-                    model, valid_data, batch_size, context_length, device, config["eval_batches"], seed
+                    model,
+                    valid_data,
+                    config.get("eval_batch_size", batch_size),
+                    context_length,
+                    device,
+                    config["eval_batches"],
+                    seed,
                 )
                 if not math.isfinite(row["valid_loss"]):
                     raise FloatingPointError(f"第 {step} 步验证损失异常，保留上次检查点")
@@ -314,8 +354,7 @@ def train_lm(
     return report
 
 
-@app.local_entrypoint()
-def main(
+def run_training(
     dataset: str,
     run_name: str,
     gpu: str = "A10",
@@ -326,9 +365,10 @@ def main(
     d_model: int = 512,
     num_layers: int = 4,
     num_heads: int = 16,
-    d_ff: int = 1344,
+    d_ff: int | None = None,
     rope_theta: float = 10000.0,
     max_steps: int = 40000,
+    stop_step: int = 0,
     max_lr: float = 0.001,
     min_lr: float = 0.0001,
     warmup_steps: int = 1000,
@@ -340,13 +380,20 @@ def main(
     log_interval: int = 100,
     eval_interval: int = 500,
     eval_batches: int = 20,
+    eval_batch_size: int | None = None,
     checkpoint_interval: int = 2000,
     keep_last: int = 0,
     resume_step: int = 0,
     seed: int = 42,
     resume: bool = False,
     swanlab: bool = False,
+    show_progress: bool = True,
+    norm: str = "pre",
+    pos_emb: str = "rope",
+    ffn: str = "swiglu",
 ):
+    if not 0 <= stop_step <= max_steps:
+        raise ValueError("--stop-step 应在 0 和 --max-steps 之间，0 表示完整训练")
     if keep_last < 0 or resume_step < 0 or (resume and resume_step):
         raise ValueError("保留数量和恢复步数应非负，--resume 与 --resume-step 不能同时使用")
     if dataset not in ("tinystories", "owt"):
@@ -362,7 +409,6 @@ def main(
             d_model,
             num_layers,
             num_heads,
-            d_ff,
             rope_theta,
             max_steps,
             log_interval,
@@ -375,7 +421,10 @@ def main(
         <= 0
     ):
         raise ValueError("资源、模型维度、训练步数、记录间隔、梯度阈值和 eps 必须为正数")
-    if d_model % (2 * num_heads):
+    architecture = architecture_options(d_model, d_ff, norm, pos_emb, ffn)
+    if d_model % num_heads:
+        raise ValueError("模型宽度必须能被注意力头数整除")
+    if pos_emb == "rope" and (d_model // num_heads) % 2:
         raise ValueError("每个注意力头的维度必须为偶数")
     if not 0 <= warmup_steps < max_steps or not 0 <= min_lr <= max_lr:
         raise ValueError("预热步数或学习率范围无效")
@@ -385,10 +434,9 @@ def main(
     config = dict(
         model=dict(
             context_length=context_length,
-            d_model=d_model,
+            **architecture,
             num_layers=num_layers,
             num_heads=num_heads,
-            d_ff=d_ff,
             rope_theta=rope_theta,
         ),
         optimizer=dict(lr=max_lr, betas=[beta1, beta2], eps=eps, weight_decay=weight_decay),
@@ -404,11 +452,33 @@ def main(
         checkpoint_interval=checkpoint_interval,
         seed=seed,
     )
+    # 批量大小实验固定验证批次，保持每次评估使用相同的词元窗口。
+    if eval_batch_size is not None and eval_batch_size != batch_size:
+        if eval_batch_size <= 0:
+            raise ValueError("--eval-batch-size 必须为正数")
+        config["eval_batch_size"] = eval_batch_size
     source_dir = Path("artifacts/lm") / dataset / run_name
     run_dir = source_dir.with_name(f"{run_name}-from-{resume_step}") if resume_step else source_dir
-    print(f"训练目录： {run_dir}", flush=True)
+    if show_progress:
+        print(f"训练目录： {run_dir}", flush=True)
     remote = train_lm.with_options(gpu=gpu, cpu=cpu, memory=memory)
-    report = remote.remote(dataset, str(run_dir), config, resume, resume_step, keep_last, str(source_dir), swanlab)
+    report = remote.remote(
+        dataset,
+        str(run_dir),
+        config,
+        resume,
+        resume_step,
+        keep_last,
+        str(source_dir),
+        swanlab,
+        stop_step,
+        show_progress,
+    )
     run_dir.mkdir(parents=True, exist_ok=True)
     write_report(run_dir / "metrics.json", report)
-    print(f"训练报告： {run_dir / 'metrics.json'}")
+    if show_progress:
+        print(f"训练报告： {run_dir / 'metrics.json'}")
+    return report
+
+
+main = app.local_entrypoint()(run_training)
