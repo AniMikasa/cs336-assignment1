@@ -11,7 +11,7 @@ uv run modal run scripts/train_lm.py \
     --max-l2-norm 1.0 --log-interval 100 \
     --eval-interval 500 --eval-batches 20 \
     --checkpoint-interval 2000 --keep-last 0 \
-    --seed 42 --no-resume --resume-step 0 --swanlab
+    --seed 42 --no-resume --resume-step 0 --no-bf16 --swanlab
 
 省略 --d-ff 时按前馈网络类型自动计算宽度。--norm 可选 pre、post、none，--pos-emb 可选 rope、none。
 训练容器固定加载 swanlab-secret。仅指定 --swanlab 时上传实验指标。
@@ -61,17 +61,20 @@ def open_split(folder: Path, split: str, metadata: dict) -> np.memmap:
     return np.memmap(path, dtype="<u2", mode="r")
 
 
-def batch_loss(model, data, batch_size, context_length, device):
+def batch_loss(model, data, batch_size, context_length, device, bf16):
     x, y = get_batch(data, batch_size, context_length, device)
-    return cross_entropy(model(x), y)
+    # 仅对模型前向启用混合精度，交叉熵内部会将半精度输入提升到 FP32。
+    with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=bf16):
+        logits = model(x)
+    return cross_entropy(logits, y)
 
 
 @torch.no_grad()
-def evaluate(model, data, batch_size, context_length, device, eval_batches, seed):
+def evaluate(model, data, batch_size, context_length, device, eval_batches, seed, bf16):
     """每次验证使用相同的随机窗口，方便比较不同训练步的损失"""
     model.eval()
     np.random.seed(seed)
-    losses = [batch_loss(model, data, batch_size, context_length, device) for _ in range(eval_batches)]
+    losses = [batch_loss(model, data, batch_size, context_length, device, bf16) for _ in range(eval_batches)]
     model.train()
     return torch.stack(losses).mean().item()
 
@@ -210,8 +213,11 @@ def train_lm(
     # 初筛可提前结束，学习率仍按完整训练周期调度。
     end_step = stop_step or config["max_steps"]
     seed = config["seed"]
+    bf16 = config["bf16"]
     device = torch.device("cuda")
     torch.cuda.init()
+    if bf16 and not torch.cuda.is_bf16_supported(including_emulation=False):
+        raise RuntimeError("当前 GPU 不支持原生 BF16，请去掉 --bf16 或更换 GPU")
     torch.cuda.reset_peak_memory_stats(device)
     torch.manual_seed(seed)
     model = TransformerLM(**model_args, device=device)
@@ -234,8 +240,8 @@ def train_lm(
         if not checkpoint.is_file():
             raise FileNotFoundError("没有可续训的完整检查点，best.pt 仅包含模型权重")
         report = json.loads((source / "metrics.json").read_text())
-        # 兼容旧实验报告中的混合精度开关。
-        report["config"].pop("bf16", None)
+        # 未记录精度的旧实验使用 FP32。
+        report["config"].setdefault("bf16", False)
         # 早期检查点固定使用 Pre-Norm、RoPE 和 SwiGLU。
         report["config"]["model"] = {**BASELINE_ARCH, **report["config"]["model"]}
         if report["config"] != config or report["dataset"] != dataset:
@@ -264,6 +270,7 @@ def train_lm(
                     device,
                     config["eval_batches"],
                     seed,
+                    bf16,
                 )
             record_gpu_peak(report, row, device)
             checkpoints.mkdir(parents=True, exist_ok=True)
@@ -296,7 +303,7 @@ def train_lm(
 
             np.random.seed((seed + step) % 2**32)
             optimizer.zero_grad(set_to_none=True)
-            loss = batch_loss(model, train_data, batch_size, context_length, device)
+            loss = batch_loss(model, train_data, batch_size, context_length, device, bf16)
             loss.backward()
             gradient_clipping(model.parameters(), config["max_l2_norm"])
             optimizer.step()
@@ -329,6 +336,7 @@ def train_lm(
                     device,
                     config["eval_batches"],
                     seed,
+                    bf16,
                 )
                 if not math.isfinite(row["valid_loss"]):
                     raise FloatingPointError(f"第 {step} 步验证损失异常，保留上次检查点")
@@ -391,6 +399,7 @@ def run_training(
     norm: str = "pre",
     pos_emb: str = "rope",
     ffn: str = "swiglu",
+    bf16: bool = False,
 ):
     if not 0 <= stop_step <= max_steps:
         raise ValueError("--stop-step 应在 0 和 --max-steps 之间，0 表示完整训练")
@@ -444,6 +453,7 @@ def run_training(
             max_learning_rate=max_lr, min_learning_rate=min_lr, warmup_iters=warmup_steps, cosine_cycle_iters=max_steps
         ),
         batch_size=batch_size,
+        bf16=bf16,
         max_steps=max_steps,
         max_l2_norm=max_l2_norm,
         log_interval=log_interval,

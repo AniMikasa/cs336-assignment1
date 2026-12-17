@@ -60,6 +60,8 @@ uv run modal run scripts/train_lm.py \
 
 默认每 100 步记录训练指标，每 500 步验证，每 2,000 步保存完整检查点。`--keep-last 0` 保留全部检查点。`--memory 8192` 申请 8 GiB 主机内存。
 
+默认使用 FP32。添加 `--bf16` 可在支持原生 BF16 的 GPU 上为训练和验证启用混合精度。模型权重、优化器状态和交叉熵计算保持 FP32。续训时保持原实验的精度设置。
+
 训练产物保存在云端 `/root/data/artifacts/lm/<dataset>/<run-name>/`。
 
 - `checkpoints/best.pt` 保存验证损失最低时的模型权重。
