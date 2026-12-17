@@ -1,3 +1,19 @@
+# STATEMENT
+所有代码的实现均已通过`tests/`下的检测程序以及实验进行了正确性检查。代码的基本实现按照 cs336 的要求完全没有使用生成式人工智能，但整个作业一的完成并非是 AI-free 的，在代码的注释、调试以及报告的完成过程中与AI实现了有效的协作以提高效率，详见[AGENTS.md](AGENTS.md)。
+
+最终版代码的 [Github 仓库链接](http://github.com/AniMikasa/cs336-assignment1)，commit id 为``
+
+# 0. 探索性任务
+在 [BPE 分词器训练](cs336_basics/tokenizer/trainer.py) 中，使用多种数据结构（懒惰删除最大堆，倒排索引等），并设计了增量更新方法对分词器训练进行了加速。
+
+使用 [BF16 混合精度](scripts/train_lm.py#L64) 加速训练，在 B200 上将训练吞吐量提升至 FP32 的 2.32 倍，峰值显存占用降低了 27.1%。
+
+使用 [SwanLab](scripts/train_lm.py#L136) 实时监控训练损失、验证损失、学习率和吞吐量。
+
+使用 [Modal](scripts/sweep_utils.py) 并行开展超参数搜索和消融实验。
+
+研究了在 LLM 基础上加上 Harness 使其成为 Agent 的方法，并在课堂上汇报。
+
 # 1. 理解 Unicode（unicode1，1 分）
 
 ## 题目
@@ -610,7 +626,7 @@ $$
 
 ## 解答
 
-使用 swarnLab 实时跟踪实验指标，并存到本地`artifacts/lm/<数据集>/<实验名>/metrics.json` ，见 [实验跟踪实现](scripts/train_lm.py)。
+使用 SwanLab 实时跟踪实验指标，并存到本地`artifacts/lm/<数据集>/<实验名>/metrics.json` ，见 [实验跟踪实现](scripts/train_lm.py)。
 
 
 # 30. 调整语言模型的学习率（learning_rate，3 分，预计 2 B200 小时）
@@ -629,11 +645,41 @@ $$
 
 ## 解答
 
-(a) 学习曲线与搜索策略
+在 TinyStories 上使用题目给出的模型配置，批量大小为 32，上下文长度为 256。AdamW 取 $\beta_1=0.9$、$\beta_2=0.95$、$\epsilon=10^{-8}$，权重衰减为 0.1。前 1,000 步线性预热，随后余弦衰减至峰值学习率的十分之一。各组先训练 3,000 步，选出最佳学习率后续训至 40,000 步，共训练 327,680,000 个词元。
 
-(a) 达到验证损失目标的模型
+### 学习率搜索
 
-(b) 发散实验与收敛速度分析
+借鉴对数随机搜索，采用先粗搜、后细搜的策略。详见[学习率搜索脚本](scripts/sweep_lr.py)。
+
+1. 粗搜：在 0.0001 到 0.1 之间按对数尺度等距选取 7 个峰值学习率，发现 0.001 和 0.003162 附近的验证损失最低。
+2. 细搜：将范围缩小到 0.0007 至 0.005，保留粗搜中表现最好的两组，在附近补充 5 个取值。第 3,000 步时，0.0015 的验证损失最低。
+
+[![TinyStories 学习率粗搜与细搜的验证损失曲线](src/picture/lr/lr_search.svg)](src/picture/lr/lr_search.svg)
+
+| 粗搜峰值学习率 | 第 3,000 步验证损失 | 细搜峰值学习率 | 第 3,000 步验证损失 |
+|---:|---:|---:|---:|
+| 0.0001 | 2.3935 （收敛）| 0.0007 | 1.9039 |
+| 0.0003162 | 2.0040 （收敛）| 0.001 | 1.8962 |
+| 0.001 | **1.8962**（收敛） | 0.0015 | **1.8903** |
+| 0.003162 | 1.9085（收敛） | 0.002 | 1.8956 |
+| 0.01 | 2.1474（收敛） | 0.0025 | 1.8971 |
+| 0.03162 | 3.2722（抖动） | 0.003162 | 1.9085 |
+| 0.1 | 5.0778（发散） | 0.005 | 1.9460 |
+
+### 训练
+选择峰值学习率 **0.0015** 继续训练，第 40,000 步的验证损失为 1.3963。最佳检查点 `lr_fine_03_lr0.0015/checkpoints/best.pt` 保存在第 39,500 步，验证损失为 **1.3948**，低于目标值 1.45。
+
+TinyStories 最优权重见 [tinystories.pt](src/weights/tinystories.pt)。
+
+| 训练损失 | 验证损失 |
+|---|---|
+| [![TinyStories 基准模型的训练损失](src/picture/TinyStory_baseline/TinyStory_train.png)](src/picture/TinyStory_baseline/TinyStory_train.png) | [![TinyStories 基准模型的验证损失](src/picture/TinyStory_baseline/TinyStory_val.png)](src/picture/TinyStory_baseline/TinyStory_val.png) |
+
+### 学习率与收敛速度
+
+第 500 步时，0.003162 组的验证损失为 2.5713，低于 0.0015 组的 2.7026，但到第 1,000 步时，0.0015 组已经反超。继续增大学习率，0.03162 组的损失在预热后下降缓慢，0.1 组则大幅震荡，验证损失从第 500 步的 4.3369 升至第 3,000 步的 5.0778。
+
+较大的更新步幅能加快初期收敛，也容易使参数反复越过低损失区域。本次实验中，学习率增大到训练失稳之前，收敛速度就已经开始下降，最佳学习率 0.0015 离发散区间还有较大距离，因此题目中的说法并不一定正确。
 
 # 31. 改变批量大小（batch_size_experiment，1 分，预计 1 B200 小时）
 
@@ -645,9 +691,22 @@ $$
 
 ## 解答
 
-学习曲线
+各组峰值学习率预热步数和余弦退火周期随批量大小等比例缩短，使各组在处理相同数量的词元时使用相同的学习率。增至 160 时，A10 显存不足，128 是本次成功运行的最大批量。
 
-讨论
+| 训练损失 | 验证损失 |
+|---|---|
+| [![不同批量大小下的训练损失](src/picture/Batch/Batch_train.png)](src/picture/Batch/Batch_train.png) | [![不同批量大小下的验证损失](src/picture/Batch/Batch_val.png)](src/picture/Batch/Batch_val.png) |
+
+| 批量大小 | 更新步数 | 训练耗时（秒） | 最终验证损失 |
+|---:|---:|---:|---:|
+| 1 | 96,000 | 1,813 | 2.7425 |
+| 8 | 12,000 | 628 | 2.0572 |
+| 16 | 6,000 | 597 | 1.9474 |
+| 32 | 3,000 | 567 | **1.8952** |
+| 128 | 750 | 543 | 1.9082 |
+
+
+批量大小从 1 增至 32 时，训练耗时明显缩短，验证损失也随之下降。较大的批量能让 GPU 并行处理更多词元，还能减少梯度估计的波动。继续增至 128 后，训练只快了 24 秒，参数更新次数却降至原来的四分之一，验证损失略有升高。这说明吞吐量的提升已经很有限，而更少的更新机会可能抵消了梯度更稳定的好处。在本次学习率和词元预算下，批量大小为 32 时验证损失最低，因此在完成批次测试后我们采用 32 训练模型。
 
 # 32. 生成文本（generate，1 分）
 
@@ -659,6 +718,62 @@ $$
 
 ## 解答
 
+使用 [解码器](cs336_basics/decoder.py) 和 [生成脚本](scripts/generate.py)，加载 TinyStories 实验 `lr_fine_03_lr0.0015` 最佳检查点（验证损失为 1.3948）。每组最多生成 256 个新词元，首次遇到 `<|endoftext|>` 时停止，展示时省略结束符。五组使用相同的提示词：
+
+> One morning, a little girl named Lily found a strange box in her garden.
+
+### 基准组（温度 0.8，top-p 0.9）
+
+> The box was big and had a bow on it. Lily was very curious about the box. She opened it and saw a tiny, friendly bug inside. The bug was scared and didn't want to be eaten.
+>
+> Lily said, "Don't be scared, little bug! I won't hurt you. I just want to be friends." The bug was happy and they became friends. They played together in the garden every day. The bug was not a bad bug, it just wanted to play.
+>
+> One day, Lily saw the bug again. This time, the bug was not dead. It was just sleeping. Lily went to the bug and said, "Hello, little bug! Can we be friends?" The bug woke up and said, "Yes, Lily! I would love to be friends. Thank you for being my friend."
+>
+> From that day on, Lily and the bug played together in the garden. They were the best of friends, and they lived happily ever after.
+
+开头从发现盒子自然过渡到安慰小虫，对话也很流畅。模型能写出通顺的句子，却偶尔会忘记前文已经交代的情节。
+
+### 低温度（温度 0.1，top-p 0.9）
+
+> The box was big and had a pretty bow on it. Lily was very curious about the box. She opened it and saw a tiny, talking bird inside. The bird said, "Hello, I am a magic bird. I can grant you one wish."
+>
+> Lily thought for a moment and said, "I wish for a big, yummy cake to share with my friends." The magic bird smiled and said, "Your wish is granted!" Lily was so happy and excited. She knew that her wish had come true.
+>
+> From that day on, Lily and the magic bird became best friends. They played together every day and shared many more yummy treats. And they lived happily ever after.
+
+温度为 0.1 时，魔法鸟许诺、Lily 许愿、愿望实现，情节完整。
+
+### 高温度（温度 2.0，top-p 0.9）
+
+> shined safely behind turtle eyes, trying These mama pot slipping down outside earlier. scolds Daisy so stretches keeping son comfy swamp horizon and adding scratched and cab sandwked running humble sleep fortimbfused letter Wally palaceed from brave shelfing tunes TwoocOlive glasses before brafullyments. bears guine zippimp books and ate foodAre helpingboard Match frustration doesn visiting pirateerries weeks!Coco feltoppy working radio deserved beauty spoons before Fairy lawyer Halloween yet Fr argued collar Coal Mint Beaky fabric sack Find refused hBuzz watermelon". capeled genie journ roadsirring very newspaperination stickerJazzonnie wedding shoulduddles scratches officer Ratty - Pill cro thumpites Doggy sprout Flap Gerry revealing brand themBang ideups Silver relieretch Fuzzyaif scr opportunity. massDoctoreverse amused Will hippop leop disobeyed to melt in expophiaised fork Noraffic� succeed appearedAmhny prop unsure pal ants remote over plays compassionate”.Mikeylcanoso requested Catanges zip Squeak More shoot Flickerlers favorite stupidaster appro cupcakes mor Duke riversxygen saw seekerSquCocovito sel begin foolishoscope Henny chirped radio simpresses students Mr mag Tellbble tricycle pickingd builder Piggy cries points inside creatures crossedt nuzzled hisurrye Loop.itt center smiles rece steering riderDuringularShoo arrows� Jennyound Stella wastebbing against neat including oats
+
+温度升至 2.0 后，概率分布变平，低概率词元更容易被采到。续写很快偏离了提示词，出现大量拼接错误和乱码，几乎无法读出完整的句子。
+
+### 缩小采样范围（温度 0.8，top-p 0.1）
+
+> She opened the box and saw a tiny, talking bird inside. The bird said, "Hello, I am a magic bird. I can make your wishes come true."
+>
+> Lily was very surprised. She asked the bird, "Can you make my wish come true?" The bird said, "I can make your wish come true. What do you want?" Lily thought for a moment and said, "I want to make a big, yummy cake for my friends."
+>
+> The bird waved its wings and made a big, yummy cake for Lily. She was so happy and thanked the bird. From that day on, Lily and the bird became best friends. They played together every day and shared many more adventures.
+
+top-p 为 0.1 时，整体逻辑很通顺，我认为生成效果甚至超过了 Baseline 
+### 关闭核采样过滤（温度 0.8，top-p 1.0）
+
+> She was very curious about what was inside. She opened the box and found a big, shiny rock. Lily thought the rock was special and wanted to take it home.
+>
+> Lily picked up the shiny rock and showed it to her friend, Tom. Tom said, "I think this rock is special. Let's find out what it is for!" They went inside and asked their moms if they could keep the rock. Their moms said yes, but they had to be careful not to break it.
+>
+> Later, Lily and Tom visited their neighbors, sharing yummy snacks with their neighbor. They showed the rock to their neighbor and told him all the things they found. The neighbor was happy that they had found something to share with their neighbor.
+>
+> From that day on, Lily and Tom learned that sharing is a lot of fun. They also learned that the rock was special and they loved it even more. The moral of the story is that sharing can help us in a special way.
+
+top-p 为 1.0 时，故事引入了石头、Tom 和邻居，整体还是不错的。
+
+### 结论
+由此，我认为这次训练出来的模型其实判断比较准确，不希望有较大的随机性。
+
 # 33. 移除 RMSNorm 并训练（layer_norm_ablation，1 分，预计 0.5 B200 小时）
 
 ## 题目
@@ -669,9 +784,23 @@ $$
 
 ## 解答
 
-学习曲线
 
-评论
+使用峰值学习率为 0.0015 的原始配置，
+
+| 训练损失 | 验证损失 |
+|---|---|
+| [![移除 RMSNorm的训练损失](src/picture/no_norm/no_norm_train.png)](src/picture/no_norm/no_norm_train.png) | [![移除 RMSNorm的验证损失](src/picture/no_norm/no_norm_val.png)](src/picture/no_norm/no_norm_val.png) |
+
+
+
+把峰值学习率降至 0.00015，降至原来的十分之一后，损失曲线恢复平稳，但收敛较慢：
+
+| 训练损失 | 验证损失 |
+|---|---|
+| [![移除 RMSNorm 并降低学习率的训练损失](src/picture/no_norm_low_lr/no_norm_low_lr_train.png)](src/picture/no_norm_low_lr/no_norm_low_lr_train.png) | [![移除 RMSNorm 并降低学习率的验证损失](src/picture/no_norm_low_lr/no_norm_low_lr_val.png)](src/picture/no_norm_low_lr/no_norm_low_lr_val.png) |
+
+
+RMSNorm 能控制输入各子层的激活值尺度。移除它后，残差反复相加可能放大激活值的波动，使训练对学习率更敏感。降低学习率能减小每次参数更新的幅度，但在相同步数下，两组的验证损失都高于基准。
 
 # 34. 实现后置归一化并训练（pre_norm_ablation，1 分，预计 0.5 B200 小时）
 
@@ -683,6 +812,14 @@ $$
 
 ## 解答
 
+| 训练损失 | 验证损失 |
+|---|---|
+| [![前置与后置归一化的训练损失](src/picture/post_norm/postnorm_train.png)](src/picture/post_norm/postnorm_train.png) | [![前置与后置归一化的验证损失](src/picture/post_norm/postnorm_val.png)](src/picture/post_norm/postnorm_val.png) |
+
+两种模型都能稳定训练，但从第 1,000 步起，前置归一化在各验证点的损失都更低。
+
+前置归一化保留了残差分支上的恒等映射，梯度可以沿这条路径直接跨层传播。后置归一化在残差相加后再做归一化，梯度沿这条路径传播时也要经过 RMSNorm，这可能解释了两者收敛速度的差异。
+
 # 35. 实现 NoPE（no_pos_emb，1 分，预计 0.5 B200 小时）
 
 ## 题目
@@ -690,6 +827,14 @@ $$
 修改使用 RoPE 的 Transformer，完全移除位置嵌入信息，观察结果。提交比较 RoPE 与 NoPE 表现的学习曲线。
 
 ## 解答
+
+| 训练损失 | 验证损失 |
+|---|---|
+| [![RoPE 与 NoPE的训练损失](src/picture/NoPE/NoPE_train.png)](src/picture/NoPE/NoPE_train.png) | [![RoPE 与 NoPE的验证损失](src/picture/NoPE/NoPE_val.png)](src/picture/NoPE/NoPE_val.png) |
+
+移除 RoPE 后，模型仍能学习，但验证损失始终高于使用 RoPE 的模型。第 10,000 步时，RoPE 和 NoPE 的验证损失分别为 **1.6680** 和 **1.7552**。
+
+因果掩码让不同位置能看到的前缀长度不同，NoPE 仍有机会从中学到部分顺序信息。RoPE 进一步让注意力分数直接依赖词元之间的相对位置，因此模型更容易区分紧邻的词和较远的词，学习局部词序。
 
 # 36. 比较 SwiGLU 与 SiLU（swiglu_ablation，1 分，预计 0.5 B200 小时）
 
@@ -703,9 +848,16 @@ SwiGLU 的内层维度约为 $\frac83d_{model}$，且为 64 的倍数。SiLU 基
 
 ## 解答
 
-学习曲线
+| 训练损失 | 验证损失 |
+|---|---|
+| [![SwiGLU 与 SiLU的训练损失](src/picture/silu/silu_train.png)](src/picture/silu/silu_train.png) | [![SwiGLU 与 SiLU的验证损失](src/picture/silu/silu_val.png)](src/picture/silu/silu_val.png) |
 
-讨论
+| 前馈网络 | 隐藏层维度 | 模型总参数量 | 第 10,000 步验证损失 |
+|---|---:|---:|---:|
+| SwiGLU | 1,344 | 22,696,448 | **1.6680** |
+| SiLU | 2,048 | 22,827,520 | 1.6922 |
+
+SiLU 少了一次线性投影，因此将隐藏层加宽到 2,048，使两组总参数量相差不到 1%。两组损失曲线接近，SwiGLU 的验证损失低了 0.0242。SwiGLU 将门控分支的输出与另一条分支的特征逐元素相乘，可以根据当前输入调节各个特征的强度。这可能是它在本次实验中略占优势的原因。
 
 # 37. 在 OpenWebText 上实验（main_experiment，2 分，预计 2 B200 小时）
 
@@ -718,9 +870,49 @@ SwiGLU 的内层维度约为 $\frac83d_{model}$，且为 64 的倍数。SiLU 基
 
 ## 解答
 
-学习曲线与损失分析
+### 学习曲线与损失分析
 
-生成文本与质量分析
+沿用 TinyStories 的结构和学习率调度
+| 训练损失 | 验证损失 |
+|---|---|
+| [![TinyStories 与 OWT 的训练损失](src/picture/37/37_train.png)](src/picture/37/37_train.png) | [![TinyStories 与 OWT 的验证损失](src/picture/37/37_val.png)](src/picture/37/37_val.png) |
+
+可以发现，OWT 不管是训练损失还是验证损失，都一直高于 TinyStories。
+
+### 生成文本与质量分析
+
+使用 `owt_baseline` 的 `best.pt`，沿用第 32 题的提示词。每组最多续写 256 个词元，首次遇到 `<|endoftext|>` 时停止。
+
+> One morning, a little girl named Lily found a strange box in her garden.
+
+#### 温度 0.8，top-p 0.1
+
+> She was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little old, and she was a little
+
+当 top-p 为 0.1 时，TinyStories 模型能围绕盒子里的魔法鸟展开故事，OWT 模型却一直重复“she was a little old”。
+
+#### 温度 0.8，top-p 0.9
+
+> She saw her, and brought them back, and was not at the top of her room, but it was always almost a big picture, her eyes glued, the tail of the floor. I think, the exact size of her in a different manner of eyes.
+>
+> Cheryl has a spot of the girl's life, and the woman looks like a book or a strip of her hair.
+>
+> The woman's most attractive, bright flash, and a gray tight smile, and a smile, her smile and impatience, has a smoke.
+>
+> As I wrote in her collection, "I think that if I couldn't be a great girl, I would have been a woman who went to the house and said, 'Don't forget me?' and I thought that would be a little cute, for him.
+>
+> "He was a girl, so I was a little hurt, which was really just a bit of a thing. I was so worried about it. I thought I was the baby, but I didn't know what was going to happen, it was. I thought I was a girl.
+>
+> "You said I was a girl. I'd had a good kid, so I needed to be a girl."
+
+生成效果会比上面的配置更好，但也不能构成通顺的语段。
+
+### 结论
+OWT 包含新闻、评论、小说等多种文本，相同的前缀往往有更多合理的续写方式，模型更难给实际出现的下一个词元分配高概率。两组使用的 BPE 词表大小也不同，OWT 为 32,000，远大于 TinyStories 的 10,000。因此，相同架构和训练量下，OWT数据集上面训练出来的模型对数据的拟合效果更差。
+
+同时，这个提示词很符合 TinyStories 的儿童故事风格，更符合数据分布，模型可以沿用训练中反复出现的情节和对话模式。OWT 模型要同时学习更多主题、文体和跨句关系，能用于学习这类故事的样本相对较少，因此更难保持人物和情节连贯。这就是生成质量更差的原因。
+
+最后，还可以发现，当模型对数据集拟合较好的时候，应该降低模型生成的随机性；当拟合较差的时候，应该增加模型生成的随机性，这样才能分别取得相对更好的生成效果。
 
 # 38. 排行榜（leaderboard，6 分，预计 10 B200 小时）
 
@@ -734,3 +926,31 @@ SwiGLU 的内层维度约为 $\frac83d_{model}$，且为 64 的倍数。SiLU 基
 提交最终记录的验证损失、对应的学习曲线以及所做修改的说明。曲线必须清楚地以实际经过的时间为横轴，显示耗时少于 45 分钟。排行榜提交的验证损失应低于朴素基线 5.0。按[课程排行榜仓库](https://github.com/stanford-cs336/assignment1-basics-leaderboard)的 README 说明提交拉取请求。
 
 ## 解答
+
+### 学习率
+
+固定模型结构和批量大小，分别将峰值学习率设为 0.002、0.005 和 0.01。三组都先线性预热 500 步，再按余弦曲线衰减，最低学习率均为峰值的十分之一。
+
+| 训练损失 | 验证损失 |
+|---|---|
+| [![不同学习率下的训练损失](src/picture/owt_lr/owt_lr_train.png)](src/picture/owt_lr/owt_lr_train.png) | [![不同学习率下的验证损失](src/picture/owt_lr/owt_lr_val.png)](src/picture/owt_lr/owt_lr_val.png) |
+
+其实可以看出随着学习率的增大模型应该是收敛速度先增大再减慢然后发散的，并不是说在稳定边缘的学习率更好
+
+### 训练配置与结果
+
+将模型从 4 层加深到 12 层，隐藏维度从 512 增至 768，上下文长度从 256 增至 512，将批量大小从 32 增至 128。
+
+训练时使用单张 B200，开启 BF16 混合精度。
+
+| 训练损失 | 验证损失 |
+|---|---|
+| [![OWT 训练损失](src/picture/owt/owt_train.png)](src/picture/owt/owt_train.png) | [![OWT 验证损失](src/picture/owt/owt_val.png)](src/picture/owt/owt_val.png) |
+
+完整实验累计训练 491,520,000 个词元，耗时 75 分 24 秒。第 7,500 步的训练损失为 3.4944，验证损失为 **3.4986**，也是本次实验的最低验证损失。
+
+OpenWebText 最优权重见 [owt.pt](src/weights/owt.pt)。
+
+完整实验超过了排行榜规定的 45 分钟。取模型训练 **4,250 步** 的时刻，耗时 **42 分 37 秒**，验证损失为 **3.7180**，低于 5.0。
+
+[![OWT 前 4,250 步的训练和验证损失随实际耗时的变化](src/picture/owt/owt_elapsed.svg)](src/picture/owt/owt_elapsed.svg)

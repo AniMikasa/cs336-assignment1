@@ -4,8 +4,12 @@
 
 [课程说明](Assignment1.md) · [作业原文](cs336_assignment1_basics.pdf) · [中文题目与解答](writeup.md)
 
-## 目录结构
+> **模型权重说明**
+>
+> 由于存储空间限制，本仓库仅提供 [TinyStories](src/weights/tinystories.pt) 和 [OpenWebText](src/weights/owt.pt) 两个数据集上验证损失最低的模型权重。其余权重均保存在作者的 Modal 容器挂载的存储卷中。如有需要，请联系 [pzh_sjcs@sjtu.edu.cn](mailto:pzh_sjcs@sjtu.edu.cn)。
 
+## 目录结构
+在原仓库的基础上，增加了`cs336_basics/`和`scripts/`下的代码，详细功能及仓库其他组成部分见下：
 ```text
 .
 ├── cs336_basics/
@@ -25,6 +29,9 @@
 │   ├── sweep_utils.py         # 并发调度和实验汇总
 │   └── generate.py            # 单轮交互式推理
 ├── artifacts/           # 本地实验报告
+├── src/
+│   ├── picture/         # 实验曲线
+│   └── weights/         # TinyStories 和 OWT 的最优模型权重
 ├── data/                # 本地数据目录
 ├── tests/               # 课程测试和适配器
 ├── pyproject.toml       # 项目依赖
