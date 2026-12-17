@@ -1,7 +1,7 @@
 # STATEMENT
 所有代码的实现均已通过`tests/`下的检测程序以及实验进行了正确性检查。代码的基本实现按照 cs336 的要求完全没有使用生成式人工智能，但整个作业一的完成并非是 AI-free 的，在代码的注释、调试以及报告的完成过程中与AI实现了有效的协作以提高效率，详见[AGENTS.md](AGENTS.md)。
 
-最终版代码的 [Github 仓库链接](http://github.com/AniMikasa/cs336-assignment1)，commit id 为``
+最终版代码的 [Github 仓库链接](http://github.com/AniMikasa/cs336-assignment1)，commit id 为`3a11f6569ec4a99d27cd5811be6242e8d2c828a6`
 
 # 0. 探索性任务
 在 [BPE 分词器训练](cs336_basics/tokenizer/trainer.py) 中，使用多种数据结构（懒惰删除最大堆，倒排索引等），并设计了增量更新方法对分词器训练进行了加速。
